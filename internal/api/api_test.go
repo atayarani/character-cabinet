@@ -1,0 +1,167 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/atayarani/character-cabinet/internal/store"
+)
+
+const (
+	host   = "127.0.0.1:8765"
+	origin = "chrome-extension://jkeelklilnekgjlbhkjdkcpegmnpajfm"
+	token  = "fixture-pairing-token"
+)
+
+func testAPI(t *testing.T) http.Handler {
+	t.Helper()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return New(db, host, origin, token)
+}
+
+func request(handler http.Handler, method, path, bearer, requestOrigin, mediaType, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", mediaType)
+	if bearer != "" {
+		r.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	if requestOrigin != "" {
+		r.Header.Set("Origin", requestOrigin)
+	}
+	got := httptest.NewRecorder()
+	handler.ServeHTTP(got, r)
+	return got
+}
+
+func TestPairingAndOrigin(t *testing.T) {
+	h := testAPI(t)
+	if got := request(h, "GET", "/v1/health", "", origin, "", ""); got.Code != 401 {
+		t.Fatalf("expected token check, got %d", got.Code)
+	}
+	if got := request(h, "GET", "/v1/health", token, "https://example.org", "", ""); got.Code != 403 {
+		t.Fatalf("expected origin rejection even with token, got %d", got.Code)
+	}
+	p := request(h, "OPTIONS", "/v1/assets", "", origin, "", "")
+	if p.Code != 204 || p.Header().Get("Access-Control-Allow-Origin") != origin {
+		t.Fatalf("unexpected extension preflight: %d %v", p.Code, p.Header())
+	}
+	if got := request(h, "GET", "/v1/health", token, "", "", ""); got.Code != 200 {
+		t.Fatalf("expected paired local command, got %d", got.Code)
+	}
+	r := httptest.NewRequest("GET", "http://unexpected.test/v1/health", nil)
+	r.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 403 {
+		t.Fatalf("expected unexpected Host rejection, got %d", w.Code)
+	}
+}
+
+func TestAssetImportAndLightweightCardLists(t *testing.T) {
+	h := testAPI(t)
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return request(h, method, path, token, origin, "application/json", body)
+	}
+	original := "{\n  \"name\": \"Guide\", \"description\": \"Detailed document\"\n}\n"
+	upload := do("POST", "/v1/assets", original)
+	var a store.Asset
+	if upload.Code != 201 || json.Unmarshal(upload.Body.Bytes(), &a) != nil || a.Size != int64(len(original)) {
+		t.Fatalf("unexpected asset upload: %d %s", upload.Code, upload.Body)
+	}
+	download := do("GET", "/v1/assets/"+a.SHA256, "")
+	if download.Code != 200 || download.Body.String() != original {
+		t.Fatalf("raw original was not available: %d %s", download.Code, download.Body)
+	}
+	result := do("POST", "/v1/imports", `{"kind":"card","asset":"`+a.SHA256+`","source":{"filename":"guide.json"}}`)
+	var i store.Import
+	if result.Code != 201 || json.Unmarshal(result.Body.Bytes(), &i) != nil || i.CardID == nil {
+		t.Fatalf("unexpected import: %d %s", result.Code, result.Body)
+	}
+	list := do("GET", "/v1/cards?limit=1", "")
+	if list.Code != 200 || !strings.Contains(list.Body.String(), "Guide") ||
+		strings.Contains(list.Body.String(), "Detailed document") || strings.Contains(list.Body.String(), "\"document\"") {
+		t.Fatalf("expected a metadata-only list: %d %s", list.Code, list.Body)
+	}
+	card := do("GET", "/v1/cards/"+*i.CardID, "")
+	if card.Code != 200 || !strings.Contains(card.Body.String(), "Detailed document") {
+		t.Fatalf("expected card details: %d %s", card.Code, card.Body)
+	}
+	remove := "/v1/cards/" + *i.CardID + "/gallery/remove"
+	if got := do("POST", remove, `{"assets":[]}`); got.Code != 400 {
+		t.Fatalf("expected an empty selection to fail: %d %s", got.Code, got.Body)
+	}
+	body := `{"assets":["` + a.SHA256 + `"]}`
+	if got := request(h, "POST", remove, "", "", "application/json", body); got.Code != 401 {
+		t.Fatalf("expected gallery removal to require pairing: %d %s", got.Code, got.Body)
+	}
+	if got := do("POST", remove, body); got.Code != 200 || strings.TrimSpace(got.Body.String()) != "[]" {
+		t.Fatalf("expected an already absent link to return the empty gallery: %d %s", got.Code, got.Body)
+	}
+}
+
+func TestSiteImportLogOmitsPrivateData(t *testing.T) {
+	h := testAPI(t)
+	var logged bytes.Buffer
+	writer := log.Writer()
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(writer) })
+
+	const path = "/v1/site-imports"
+	const input = `{"source":{"site":"fixture","url":"https://private.example/source"},"document":{"name":"Private card"}}`
+	for _, tc := range []struct {
+		origin, body, line string
+		code               int
+	}{
+		{origin, input, "client=extension result=saved", 201},
+		{origin, input, "client=extension result=duplicate", 200},
+		{"", "{}", "client=local result=rejected", 400},
+	} {
+		if got := request(h, "POST", path, token, tc.origin, "application/json", tc.body); got.Code != tc.code {
+			t.Fatalf("expected status %d, got %d: %s", tc.code, got.Code, got.Body)
+		}
+		if !strings.Contains(logged.String(), "POST "+path+" "+tc.line) {
+			t.Fatalf("expected site import outcome: %s", tc.line)
+		}
+	}
+	for _, private := range []string{token, origin, "private.example", "Private card"} {
+		if strings.Contains(logged.String(), private) {
+			t.Fatal("site import log contains private data")
+		}
+	}
+}
+
+func TestArdiaMigrationAPI(t *testing.T) {
+	h := testAPI(t)
+	const path = "/v1/migration/ardia/cards/browser-1"
+	const snapshot = `{"document":{"name":"Migrated guide"},"imported_at":123,"updated_at":456,"metadata":{"sourceFileName":"guide.png"}}`
+	if got := request(h, "PUT", path, "", origin, "application/json", snapshot); got.Code != 401 {
+		t.Fatalf("unauthenticated migration: %d %s", got.Code, got.Body)
+	}
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return request(h, method, path, token, origin, "application/json", body)
+	}
+	if got := do("GET", "/v1/health", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"ardia_migration":1`) {
+		t.Fatalf("health did not advertise migration: %d %s", got.Code, got.Body)
+	}
+	if got := do("PUT", path, snapshot); got.Code != 201 || !strings.Contains(got.Body.String(), `"status":"copied"`) {
+		t.Fatalf("unexpected first copy: %d %s", got.Code, got.Body)
+	}
+	if got := do("PUT", path, snapshot); got.Code != 200 || !strings.Contains(got.Body.String(), `"status":"already_copied"`) {
+		t.Fatalf("unexpected copy retry: %d %s", got.Code, got.Body)
+	}
+	if got := do("PUT", path, strings.Replace(snapshot, "Migrated guide", "Different", 1)); got.Code != 409 {
+		t.Fatalf("modified retry should conflict: %d %s", got.Code, got.Body)
+	}
+	if got := do("GET", path, ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"sourceFileName":"guide.png"`) {
+		t.Fatalf("receipt did not contain saved metadata: %d %s", got.Code, got.Body)
+	}
+}

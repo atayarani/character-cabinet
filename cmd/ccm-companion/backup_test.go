@@ -1,0 +1,82 @@
+package main
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/atayarani/character-cabinet/internal/store"
+)
+
+func TestLibraryBackupAndRestore(t *testing.T) {
+	ctx := t.Context()
+	data := filepath.Join(t.TempDir(), "library")
+	live, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = live.Close() })
+	id := live.LibraryID()
+	const original = `{"name":"Original card"}`
+	asset, err := live.PutAsset(ctx, "application/json", strings.NewReader(original))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.Import(ctx, store.ImportRequest{Kind: "card", Asset: asset.SHA256}); err != nil {
+		t.Fatal(err)
+	}
+	backup, err := backupLibrary(data) // The SQLite writer is still open.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.CreateCard(ctx, []byte(`{"name":"Created after backup"}`), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(path string, count int) {
+		t.Helper()
+		s, err := store.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		cards, err := s.ListCards(ctx, 10, 0)
+		if err != nil || len(cards) != count || s.LibraryID() != id {
+			t.Fatalf("unexpected library at %s: %d cards, %v", path, len(cards), err)
+		}
+	}
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = libraryFiles(data, listener.Addr().(*net.TCPAddr).Port, []string{"restore", backup})
+	_ = listener.Close()
+	if err == nil || !strings.Contains(err.Error(), "stop the companion") {
+		t.Fatalf("restore accepted busy port: %v", err)
+	}
+	backupAsset := filepath.Join(backup, "assets", asset.SHA256)
+	if err := os.WriteFile(backupAsset, []byte(strings.Replace(original, "Original", "Tampered", 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := restoreLibrary(data, backup); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("restore accepted a corrupt asset: %v", err)
+	}
+	check(data, 2)
+	if err := os.WriteFile(backupAsset, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := restoreLibrary(data, backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(data, 1)
+	check(previous, 2)
+	contents, err := os.ReadFile(filepath.Join(data, "assets", asset.SHA256))
+	if err != nil || string(contents) != original {
+		t.Fatalf("restore did not preserve original bytes: %v", err)
+	}
+}

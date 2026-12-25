@@ -1,0 +1,15 @@
+# Live library and local snapshots
+library.sqlite3
+library.sqlite3-*
+pairing-token
+backup-*/
+/assets/
+/data/
+/backups/
+
+# Local builds and macOS metadata
+/ccm-companion
+/ccm-desktop
+/cabinet-desktop
+*.app/
+.DS_Store

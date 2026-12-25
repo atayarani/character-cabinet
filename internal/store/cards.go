@@ -1,0 +1,392 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+)
+
+type CardSummary struct {
+	ID         string  `json:"id"`
+	Title      string  `json:"title"`
+	CoverAsset *string `json:"cover_asset"`
+	CreatedAt  int64   `json:"created_at"`
+	UpdatedAt  int64   `json:"updated_at"`
+}
+
+type BookLink struct {
+	ID             string `json:"id"`
+	PinnedRevision *int64 `json:"pinned_revision"`
+}
+
+type ResolvedBookLink struct {
+	BookLink
+	Revision int64 `json:"revision"`
+}
+
+type Card struct {
+	CardSummary
+	Document      json.RawMessage   `json:"document"`
+	Lorebook      *ResolvedBookLink `json:"lorebook"`
+	Metadata      json.RawMessage   `json:"metadata,omitempty"`
+	EditVersion   string            `json:"edit_version"`
+	GalleryAssets []string          `json:"gallery_assets,omitempty"`
+}
+
+// Each optional member is a RawMessage to distinguish an absent property
+// (don't touch it) from explicit null (clear a cover or lorebook link).
+type CardPatch struct {
+	Document        json.RawMessage `json:"document,omitempty"`
+	CoverAsset      json.RawMessage `json:"cover_asset,omitempty"`
+	Lorebook        json.RawMessage `json:"lorebook,omitempty"`
+	LorebookContent json.RawMessage `json:"lorebook_document,omitempty"`
+	Metadata        json.RawMessage `json:"metadata,omitempty"`
+	TouchUpdatedAt  *bool           `json:"touch_updated_at,omitempty"`
+	IfEditVersion   string          `json:"if_edit_version,omitempty"`
+}
+
+func cardFields(doc json.RawMessage) (fields, top map[string]json.RawMessage, err error) {
+	top, err = object(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	if data, ok := top["data"]; ok {
+		fields, err = object(data)
+		return fields, top, err
+	}
+	return top, nil, nil
+}
+
+func cardParts(doc json.RawMessage) (json.RawMessage, string, json.RawMessage, error) {
+	fields, top, err := cardFields(doc)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	var hasCardField bool
+	for _, key := range []string{"name", "char_name", "description", "char_persona"} {
+		var value *string
+		if raw, ok := fields[key]; ok && json.Unmarshal(raw, &value) == nil && value != nil {
+			hasCardField = true
+			break
+		}
+	}
+	if !hasCardField {
+		return nil, "", nil, fmt.Errorf("%w: expected a character name or description", ErrInvalid)
+	}
+	title := label(fields, "Untitled card", "name", "char_name")
+	book := fields["character_book"]
+	if string(book) == "null" {
+		book = nil
+	}
+	delete(fields, "character_book")
+	clean, err := json.Marshal(fields)
+	if err == nil && top != nil {
+		top["data"] = clean
+		clean, err = json.Marshal(top)
+	}
+	return clean, title, book, err
+}
+
+func coverExists(ctx context.Context, q querier, cover *string) error {
+	if cover == nil {
+		return nil
+	}
+	var mediaType string
+	if err := q.QueryRowContext(ctx, "SELECT media_type FROM assets WHERE sha256 = ?", *cover).Scan(&mediaType); err != nil {
+		return missing(err, "cover asset")
+	}
+	if mediaType != "image/png" {
+		return fmt.Errorf("%w: a cover must be a PNG or APNG", ErrInvalid)
+	}
+	return nil
+}
+
+func insertCard(ctx context.Context, tx *sql.Tx, doc json.RawMessage, title string, cover *string) (string, error) {
+	if err := coverExists(ctx, tx, cover); err != nil {
+		return "", err
+	}
+	cardID, time := id(), now()
+	if _, err := tx.ExecContext(ctx, "INSERT INTO cards VALUES (?, ?, ?, ?, ?)", cardID, title, cover, time, time); err != nil {
+		return "", err
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO card_documents VALUES (?, ?)", cardID, string(doc))
+	return cardID, err
+}
+
+func setBookLink(ctx context.Context, tx *sql.Tx, cardID string, link *BookLink) error {
+	if link == nil {
+		_, err := tx.ExecContext(ctx, "DELETE FROM card_lorebooks WHERE card_id = ?", cardID)
+		return err
+	}
+	if _, err := bookRevision(ctx, tx, link.ID, link.PinnedRevision); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO card_lorebooks VALUES (?, ?, ?)
+		ON CONFLICT(card_id) DO UPDATE SET lorebook_id=excluded.lorebook_id, pinned_revision=excluded.pinned_revision
+	`, cardID, link.ID, link.PinnedRevision)
+	return err
+}
+
+func setCardMetadata(ctx context.Context, tx *sql.Tx, cardID string, metadata json.RawMessage) error {
+	if metadata == nil {
+		return nil
+	}
+	if _, err := object(metadata); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO card_metadata VALUES (?, ?)
+		ON CONFLICT(card_id) DO UPDATE SET document=excluded.document
+	`, cardID, string(metadata))
+	return err
+}
+
+func (s *Store) CreateCard(ctx context.Context, doc json.RawMessage, cover *string, metadata json.RawMessage) (Card, error) {
+	cardID, _, _, err := s.createCard(ctx, doc, cover, metadata, nil, nil)
+	if err != nil {
+		return Card{}, err
+	}
+	return s.GetCard(ctx, cardID)
+}
+
+func (s *Store) createCard(ctx context.Context, doc json.RawMessage, cover *string, metadata json.RawMessage, source *SiteSource, galleryAssets []string) (cardID, title string, duplicate bool, err error) {
+	clean, title, book, err := cardParts(doc)
+	if err != nil {
+		return "", "", false, err
+	}
+	err = s.write(ctx, func(tx *sql.Tx) error {
+		var err error
+		if source != nil {
+			if len(galleryAssets) > 0 {
+				cardID, err = findSiteGalleryCard(ctx, tx, *source)
+			}
+			if err == nil && cardID == "" {
+				cardID, err = findSiteDuplicate(ctx, tx, title, clean, book)
+			}
+			if err != nil {
+				return err
+			}
+			if cardID != "" {
+				duplicate = true
+				return addGalleryAssets(ctx, tx, cardID, galleryAssets)
+			}
+		}
+		cardID, err = insertCard(ctx, tx, clean, title, cover)
+		if err != nil {
+			return err
+		}
+		if err := addGalleryAssets(ctx, tx, cardID, galleryAssets); err != nil {
+			return err
+		}
+		if err := setCardMetadata(ctx, tx, cardID, metadata); err != nil || book == nil {
+			return err
+		}
+		l, err := newLorebook(ctx, tx, book)
+		if err != nil {
+			return err
+		}
+		kind := "included"
+		if source != nil {
+			kind = "imported"
+		}
+		if err := recordLorebookOrigin(ctx, tx, l.ID, cardID, kind); err != nil {
+			return err
+		}
+		return setBookLink(ctx, tx, cardID, &BookLink{ID: l.ID, PinnedRevision: &l.Revision})
+	})
+	return cardID, title, duplicate, err
+}
+
+func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary, error) {
+	if err := page(limit, offset); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, title, cover_asset, created_at, updated_at FROM cards
+		ORDER BY updated_at DESC, id LIMIT ? OFFSET ?
+	`, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []CardSummary{}
+	for rows.Next() {
+		var c CardSummary
+		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, c)
+	}
+	return result, rows.Err()
+}
+
+// The editor changes documents and private metadata independently of covers and lore.
+func cardEditVersion(doc string, metadata *string) string {
+	hash := sha256.New()
+	hash.Write([]byte(doc))
+	hash.Write([]byte{0})
+	if metadata != nil {
+		hash.Write([]byte(*metadata))
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+func (s *Store) GetCard(ctx context.Context, cardID string) (Card, error) {
+	var c Card
+	var bookID *string
+	var pin, revision *int64
+	var doc string
+	var metadata *string
+	var gallery string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document,
+			cl.lorebook_id, cl.pinned_revision, COALESCE(cl.pinned_revision,
+			(SELECT MAX(r.revision) FROM lorebook_revisions r WHERE r.lorebook_id = cl.lorebook_id)),
+			m.document, (SELECT json_group_array(asset ORDER BY position) FROM card_gallery WHERE card_id = c.id)
+		FROM cards c JOIN card_documents d ON d.card_id = c.id
+		LEFT JOIN card_lorebooks cl ON cl.card_id = c.id
+		LEFT JOIN card_metadata m ON m.card_id = c.id
+		WHERE c.id = ?
+	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &bookID, &pin, &revision, &metadata, &gallery)
+	if err != nil {
+		return Card{}, missing(err, "card")
+	}
+	if err := json.Unmarshal([]byte(gallery), &c.GalleryAssets); err != nil {
+		return Card{}, err
+	}
+	c.Document = json.RawMessage(doc)
+	c.EditVersion = cardEditVersion(doc, metadata)
+	if metadata != nil {
+		c.Metadata = json.RawMessage(*metadata)
+	}
+	if bookID != nil && revision != nil {
+		c.Lorebook = &ResolvedBookLink{BookLink: BookLink{ID: *bookID, PinnedRevision: pin}, Revision: *revision}
+	}
+	return c, nil
+}
+
+func (s *Store) PatchCard(ctx context.Context, cardID string, patch CardPatch) (Card, error) {
+	if patch.Document == nil && patch.CoverAsset == nil && patch.Lorebook == nil && patch.LorebookContent == nil && patch.Metadata == nil {
+		return Card{}, fmt.Errorf("%w: no card changes", ErrInvalid)
+	}
+	if patch.Lorebook != nil && patch.LorebookContent != nil {
+		return Card{}, fmt.Errorf("%w: set the lorebook link or its document, not both", ErrInvalid)
+	}
+	err := s.write(ctx, func(tx *sql.Tx) error {
+		var title string
+		var cover *string
+		if err := tx.QueryRowContext(ctx, "SELECT title, cover_asset FROM cards WHERE id = ?", cardID).
+			Scan(&title, &cover); err != nil {
+			return missing(err, "card")
+		}
+		if patch.IfEditVersion != "" {
+			var doc string
+			var metadata *string
+			if err := tx.QueryRowContext(ctx, `
+				SELECT d.document, m.document FROM card_documents d
+				LEFT JOIN card_metadata m ON m.card_id = d.card_id WHERE d.card_id = ?
+			`, cardID).Scan(&doc, &metadata); err != nil {
+				return missing(err, "card")
+			}
+			if cardEditVersion(doc, metadata) != patch.IfEditVersion {
+				return fmt.Errorf("%w: card text or private metadata changed, reopen the card before saving", ErrConflict)
+			}
+		}
+		if patch.Document != nil {
+			doc, newTitle, book, err := cardParts(patch.Document)
+			if err != nil {
+				return err
+			}
+			if book != nil {
+				return fmt.Errorf("%w: edit lorebook revisions separately from the card document", ErrInvalid)
+			}
+			title = newTitle
+			if _, err := tx.ExecContext(ctx, "UPDATE card_documents SET document = ? WHERE card_id = ?", string(doc), cardID); err != nil {
+				return err
+			}
+		}
+		if patch.CoverAsset != nil {
+			cover = nil
+			if err := json.Unmarshal(patch.CoverAsset, &cover); err != nil {
+				return fmt.Errorf("%w: cover_asset must be an asset SHA-256 or null", ErrInvalid)
+			}
+			if err := coverExists(ctx, tx, cover); err != nil {
+				return err
+			}
+		}
+		if patch.Lorebook != nil {
+			var link *BookLink
+			if err := json.Unmarshal(patch.Lorebook, &link); err != nil {
+				return fmt.Errorf("%w: expected a lorebook link or null", ErrInvalid)
+			}
+			if err := setBookLink(ctx, tx, cardID, link); err != nil {
+				return err
+			}
+		}
+		if patch.LorebookContent != nil {
+			if err := applyCardLorebook(ctx, tx, cardID, patch.LorebookContent); err != nil {
+				return err
+			}
+		}
+		if err := setCardMetadata(ctx, tx, cardID, patch.Metadata); err != nil {
+			return err
+		}
+		touch := patch.TouchUpdatedAt == nil || *patch.TouchUpdatedAt
+		_, err := tx.ExecContext(ctx, "UPDATE cards SET title = ?, cover_asset = ?, updated_at = CASE WHEN ? THEN ? ELSE updated_at END WHERE id = ?",
+			title, cover, touch, now(), cardID)
+		return err
+	})
+	if err != nil {
+		return Card{}, err
+	}
+	return s.GetCard(ctx, cardID)
+}
+
+// An edit through the card form must not change a lorebook shared by other cards.
+func applyCardLorebook(ctx context.Context, tx *sql.Tx, cardID string, content json.RawMessage) error {
+	if string(content) == "null" {
+		return setBookLink(ctx, tx, cardID, nil)
+	}
+	fields, err := object(content)
+	if err != nil {
+		return err
+	}
+	doc, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	var current string
+	err = tx.QueryRowContext(ctx, `
+		SELECT r.document FROM card_lorebooks cl JOIN lorebook_revisions r ON r.lorebook_id = cl.lorebook_id AND r.revision =
+			COALESCE(cl.pinned_revision, (SELECT MAX(revision) FROM lorebook_revisions WHERE lorebook_id = cl.lorebook_id))
+		WHERE cl.card_id = ?
+	`, cardID).Scan(&current)
+	if err == nil && bytes.Equal([]byte(current), doc) {
+		return nil
+	}
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	l, err := newLorebook(ctx, tx, doc)
+	if err != nil {
+		return err
+	}
+	return setBookLink(ctx, tx, cardID, &BookLink{ID: l.ID, PinnedRevision: &l.Revision})
+}
+
+func (s *Store) DeleteCard(ctx context.Context, cardID string) error {
+	result, err := s.db.ExecContext(ctx, "DELETE FROM cards WHERE id = ?", cardID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return fmt.Errorf("%w: card", ErrNotFound)
+	}
+	return err
+}

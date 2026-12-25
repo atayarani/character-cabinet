@@ -1,0 +1,80 @@
+.book-workspace:not([hidden]) { display: flex; flex-direction: column; height: 100vh; }
+.book-bar.toolbar { flex-direction: row; align-items: center; gap: 14px; padding-block: 10px; }
+.book-bar h1 { font-size: 16px; }
+.book-bar > span { margin-left: auto; color: var(--text-secondary); font-size: 12px; }
+.book-layout { display: grid; grid-template-columns: clamp(176px, 22vw, 246px) minmax(0, 1fr); flex: 1; min-height: 0; overflow: auto; }
+.book-shelf, .book-entries { min-width: 0; padding: 15px 12px; border-right: 1px solid var(--border); background: var(--bg-surface); }
+.book-shelf { position: sticky; top: 0; align-self: start; max-height: 100%; overflow: auto; }
+.book-heading, .book-head, .book-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.book-heading, .book-head { justify-content: space-between; }
+.book-heading h2, .book-heading h3 { font-size: 14px; }
+.book-heading .ccm-btn { padding-inline: 8px; }
+.book-search { display: block; margin: 12px 0 8px; }
+.book-search input { width: 100%; }
+.book-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.book-list { display: grid; gap: 4px; color: var(--text-secondary); font-size: 13px; }
+.book-row { display: block; width: 100%; min-width: 0; text-align: left; padding: 8px 9px; background: transparent; border: 1px solid transparent; border-radius: var(--radius); color: var(--text-primary); font: inherit; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
+.book-row span { display: block; margin-top: 3px; color: var(--text-secondary); font-size: 11px; font-weight: 400; }
+.book-row:hover { background: var(--bg-hover); }
+.book-row[aria-current] { color: var(--accent); border-color: var(--border-focus); background: var(--accent-soft); }
+.book-row:focus-visible, .book-history summary:focus-visible, .book-advanced summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.book-pane { min-width: 0; }
+.book-head { min-height: 75px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+.book-head h2 { font-size: clamp(18px, 3vw, 24px); overflow-wrap: anywhere; }
+.book-badge { min-width: max-content; padding: 3px 8px; border: 1px solid var(--border-2); border-radius: 20px; background: var(--accent-soft); color: var(--accent); font-size: 11px; }
+.book-muted { color: var(--text-secondary); font-size: 12px; line-height: 1.4; }
+.book-head .book-muted { margin-top: 4px; }
+.book-origin { margin-top: 4px; color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.book-origin-card { display: inline; border: 0; background: transparent; color: var(--accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.book-origin-card[hidden] { display: none; }
+.book-origin-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.book-document { display: grid; grid-template-columns: clamp(170px, 24vw, 270px) minmax(0, 1fr); }
+.book-banner { padding: 9px 18px; background: var(--accent-soft); border-bottom: 1px solid var(--border); }
+.book-banner:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.book-editor { padding: 15px 18px; min-width: 0; }
+.book-editor fieldset, #book-link-controls { border: 0; min-width: 0; }
+.book-editor fieldset { margin: 16px 0; }
+.book-editor .form-group { margin-block: 8px; }
+.book-editor textarea { resize: vertical; }
+.book-enabled { display: flex; align-items: center; gap: 5px; color: var(--text-secondary); font-size: 12px; }
+.book-enabled input { accent-color: var(--accent); }
+.book-history { position: relative; }
+.book-history > summary, .book-advanced > summary { cursor: pointer; }
+.book-history > summary { list-style: none; }
+.book-history > summary::-webkit-details-marker { display: none; }
+.book-history-menu { position: absolute; right: 0; z-index: 5; width: 220px; max-height: min(55vh, 440px); overflow: auto; padding: 9px; margin-top: 5px; background: var(--bg-surface); border: 1px solid var(--border-2); border-radius: var(--radius); box-shadow: var(--shadow); }
+.book-history-menu .book-list { margin-block: 6px; }
+.book-advanced, .book-save-bar { border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px; }
+.book-advanced summary { font-size: 13px; }
+#book-json { font-family: var(--font-mono); }
+.book-save-bar .book-actions { justify-content: end; }
+#book-draft-status { margin-right: auto; }
+#book-draft-status.is-dirty { color: var(--warning); font-weight: 600; }
+.book-save-bar .book-muted { margin-top: 6px; }
+.book-message { padding: 12px 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); }
+.book-message.is-error, #book-link-status.is-error { color: var(--danger-hover); }
+#book-link-dialog { width: min(520px, calc(100% - 28px)); max-height: calc(100% - 28px); overflow-y: auto; }
+#book-link-current { color: var(--text-secondary); margin-bottom: 10px; }
+#book-link-controls .form-group { margin-bottom: 9px; }
+#book-link-status { margin-top: 8px; overflow-wrap: anywhere; }
+.cc-preview-block .book-actions { margin-top: 6px; }
+@media (min-width: 721px) {
+  .book-layout { overflow: hidden; }
+  .book-pane, #book-selected:not([hidden]) { display: flex; flex-direction: column; min-height: 0; }
+  #book-selected:not([hidden]), .book-document { flex: 1; min-height: 0; }
+  .book-entries, .book-editor { overflow: auto; }
+  .book-message:not(.book-empty) { max-height: 25vh; overflow: auto; }
+  .book-save-bar { position: sticky; bottom: 0; padding-bottom: 8px; background: var(--bg-primary); }
+}
+@media (max-width: 720px) {
+  .book-layout { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .book-shelf { position: static; border-right: 0; border-bottom: 1px solid var(--border); }
+  .book-shelf .book-list { max-height: 135px; overflow: auto; }
+}
+@media (max-width: 490px) {
+  .book-document { grid-template-columns: minmax(0, 1fr); }
+  .book-entries { border-right: 0; border-bottom: 1px solid var(--border); }
+  .book-entries .book-list { max-height: 140px; overflow: auto; }
+  .book-history-menu { inset-inline: 0 auto; }
+}
+EOF

@@ -1,0 +1,314 @@
+// Package libraryclient connects the desktop app to the running local companion.
+package libraryclient
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/atayarani/character-cabinet/internal/store"
+)
+
+const libraryHeader = "X-CCM-Library-ID"
+
+var (
+	ErrUnavailable  = errors.New("companion unavailable")
+	ErrWrongLibrary = errors.New("the companion is serving a different library")
+
+	libraryIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
+	itemIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	assetIDPattern   = regexp.MustCompile(`^[a-f0-9]{64}$`)
+	localHTTP        = &http.Client{
+		Transport: &http.Transport{
+			DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
+			// A nil Proxy keeps the token off system and environment proxies.
+			IdleConnTimeout: 90 * time.Second,
+		},
+		Timeout:       2 * time.Minute,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+)
+
+type Client struct {
+	base      string
+	token     string
+	libraryID string
+}
+
+type HTTPError struct {
+	Status  int
+	Message string
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("companion HTTP %d: %s", e.Status, e.Message)
+}
+
+// Connect authenticates an API v1 companion and pins its library identity.
+// Pass an empty expectedID for the first connection only. Reconnect with the
+// ID returned by LibraryID so a port or token change cannot switch libraries.
+func Connect(ctx context.Context, port int, token, expectedID string) (*Client, error) {
+	if port < 1 || port > 65535 {
+		return nil, errors.New("companion port must be between 1 and 65535")
+	}
+	token = strings.TrimSpace(token)
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	if err != nil || len(decoded) != 32 || len(token) != 43 {
+		return nil, errors.New("invalid companion pairing token")
+	}
+	if expectedID != "" && !libraryIDPattern.MatchString(expectedID) {
+		return nil, errors.New("invalid expected library ID")
+	}
+	c := &Client{base: "http://127.0.0.1:" + strconv.Itoa(port) + "/v1", token: token, libraryID: expectedID}
+	res, err := c.request(ctx, http.MethodGet, "/health", "", nil)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	var health struct {
+		Version int `json:"api_version"`
+	}
+	id := res.Header.Get(libraryHeader)
+	if err := readJSON(res.Body, &health); err != nil {
+		return nil, err
+	}
+	if health.Version != 1 || !libraryIDPattern.MatchString(id) {
+		return nil, errors.New("companion did not identify an API v1 library")
+	}
+	c.libraryID = id
+	return c, nil
+}
+
+func (c *Client) LibraryID() string { return c.libraryID }
+
+func (c *Client) request(ctx context.Context, method, path, mediaType string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.libraryID != "" {
+		req.Header.Set(libraryHeader, c.libraryID)
+	}
+	if mediaType != "" {
+		req.Header.Set("Content-Type", mediaType)
+	}
+	res, err := localHTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	id := res.Header.Get(libraryHeader)
+	if c.libraryID != "" && id != "" && id != c.libraryID {
+		res.Body.Close()
+		return nil, ErrWrongLibrary
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		defer res.Body.Close()
+		var problem struct {
+			Message string `json:"error"`
+		}
+		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem)
+		if problem.Message == "" {
+			problem.Message = http.StatusText(res.StatusCode)
+		}
+		return nil, &HTTPError{Status: res.StatusCode, Message: problem.Message}
+	}
+	if c.libraryID != "" && id != c.libraryID {
+		res.Body.Close()
+		return nil, errors.New("companion did not identify the paired library")
+	}
+	return res, nil
+}
+
+func readJSON(body io.Reader, out any) error {
+	// Lists contain summaries. A detail response can contain both a full
+	// card document and its private metadata.
+	const limit = 16 << 20
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > limit {
+		return errors.New("companion JSON response is too large")
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return fmt.Errorf("invalid companion JSON response: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) json(ctx context.Context, method, path string, input, out any) error {
+	var body io.Reader
+	var mediaType string
+	if input != nil {
+		data, err := json.Marshal(input)
+		if err != nil {
+			return err
+		}
+		body, mediaType = bytes.NewReader(data), "application/json"
+	}
+	res, err := c.request(ctx, method, path, mediaType, body)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if out == nil {
+		return nil
+	}
+	return readJSON(res.Body, out)
+}
+
+func itemPath(collection, id string) (string, error) {
+	if !itemIDPattern.MatchString(id) {
+		return "", errors.New("invalid library item ID")
+	}
+	return collection + "/" + id, nil
+}
+
+func listPath(collection string, limit, offset int) (string, error) {
+	if limit < 1 || limit > 200 || offset < 0 {
+		return "", errors.New("limit must be 1–200 and offset non-negative")
+	}
+	params := url.Values{"limit": {strconv.Itoa(limit)}, "offset": {strconv.Itoa(offset)}}
+	return collection + "?" + params.Encode(), nil
+}
+
+func (c *Client) ListCards(ctx context.Context, limit, offset int) ([]store.CardSummary, error) {
+	path, err := listPath("/cards", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	var cards []store.CardSummary
+	err = c.json(ctx, http.MethodGet, path, nil, &cards)
+	return cards, err
+}
+
+func (c *Client) GetCard(ctx context.Context, id string) (store.Card, error) {
+	var card store.Card
+	path, err := itemPath("/cards", id)
+	if err == nil {
+		err = c.json(ctx, http.MethodGet, path, nil, &card)
+	}
+	return card, err
+}
+
+type NewCard struct {
+	Document   json.RawMessage `json:"document"`
+	CoverAsset *string         `json:"cover_asset,omitempty"`
+	Metadata   json.RawMessage `json:"metadata,omitempty"`
+}
+
+func (c *Client) CreateCard(ctx context.Context, in NewCard) (store.Card, error) {
+	var card store.Card
+	err := c.json(ctx, http.MethodPost, "/cards", in, &card)
+	return card, err
+}
+
+func (c *Client) PatchCard(ctx context.Context, id string, patch store.CardPatch) (store.Card, error) {
+	var card store.Card
+	path, err := itemPath("/cards", id)
+	if err == nil {
+		err = c.json(ctx, http.MethodPatch, path, patch, &card)
+	}
+	return card, err
+}
+
+func (c *Client) DeleteCard(ctx context.Context, id string) error {
+	path, err := itemPath("/cards", id)
+	if err != nil {
+		return err
+	}
+	return c.json(ctx, http.MethodDelete, path, nil, nil)
+}
+
+func (c *Client) RemoveGalleryImages(ctx context.Context, id string, assets []string) ([]string, error) {
+	path, err := itemPath("/cards", id)
+	if err != nil {
+		return nil, err
+	}
+	var remaining []string
+	err = c.json(ctx, http.MethodPost, path+"/gallery/remove", map[string][]string{"assets": assets}, &remaining)
+	return remaining, err
+}
+
+func (c *Client) ListLorebooks(ctx context.Context, limit, offset int) ([]store.LorebookSummary, error) {
+	path, err := listPath("/lorebooks", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	var books []store.LorebookSummary
+	err = c.json(ctx, http.MethodGet, path, nil, &books)
+	return books, err
+}
+
+func (c *Client) GetLorebook(ctx context.Context, id string, revision *int64) (store.Lorebook, error) {
+	var book store.Lorebook
+	path, err := itemPath("/lorebooks", id)
+	if err != nil {
+		return book, err
+	}
+	if revision != nil {
+		path += "?revision=" + strconv.FormatInt(*revision, 10)
+	}
+	err = c.json(ctx, http.MethodGet, path, nil, &book)
+	return book, err
+}
+
+func (c *Client) CreateLorebook(ctx context.Context, doc json.RawMessage) (store.Lorebook, error) {
+	return c.writeLorebook(ctx, "/lorebooks", doc)
+}
+
+func (c *Client) ReviseLorebook(ctx context.Context, id string, doc json.RawMessage) (store.Lorebook, error) {
+	path, err := itemPath("/lorebooks", id)
+	if err != nil {
+		return store.Lorebook{}, err
+	}
+	return c.writeLorebook(ctx, path+"/revisions", doc)
+}
+
+func (c *Client) writeLorebook(ctx context.Context, path string, doc json.RawMessage) (store.Lorebook, error) {
+	var book store.Lorebook
+	err := c.json(ctx, http.MethodPost, path, map[string]json.RawMessage{"document": doc}, &book)
+	return book, err
+}
+
+func (c *Client) Import(ctx context.Context, request store.ImportRequest) (store.Import, error) {
+	var result store.Import
+	err := c.json(ctx, http.MethodPost, "/imports", request, &result)
+	return result, err
+}
+
+func (c *Client) PutAsset(ctx context.Context, mediaType string, body io.Reader) (store.Asset, error) {
+	var asset store.Asset
+	res, err := c.request(ctx, http.MethodPost, "/assets", mediaType, body)
+	if err != nil {
+		return asset, err
+	}
+	defer res.Body.Close()
+	err = readJSON(res.Body, &asset)
+	return asset, err
+}
+
+// OpenAsset streams the original bytes. The caller must close the returned body.
+func (c *Client) OpenAsset(ctx context.Context, hash string) (store.Asset, io.ReadCloser, error) {
+	if !assetIDPattern.MatchString(hash) {
+		return store.Asset{}, nil, errors.New("invalid asset SHA-256")
+	}
+	res, err := c.request(ctx, http.MethodGet, "/assets/"+hash, "", nil)
+	if err != nil {
+		return store.Asset{}, nil, err
+	}
+	asset := store.Asset{SHA256: hash, MediaType: res.Header.Get("Content-Type"), Size: res.ContentLength}
+	return asset, res.Body, nil
+}

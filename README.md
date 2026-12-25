@@ -1,0 +1,267 @@
+# Character Cabinet
+
+A Go companion for the Ardia extension and a standalone Wails app. SQLite holds card documents, lorebook revisions, and provenance. Original PNG/APNG and JSON files are stored as immutable binary assets keyed by SHA-256. Library lists return summaries and asset IDs, not image bytes or full documents.
+
+This project does not install the extension or inspect a browser profile. Automatic upstream polling is not implemented. Start with the [task catalog](CLAUDE.md) to find the source and tests for a change.
+
+## Run locally
+
+From this folder, with the Go version supplied by Mise:
+
+```sh
+mise exec -- go test ./...
+mise exec -- go run ./cmd/ccm-companion
+```
+
+The companion uses XDG paths on macOS and Linux. Unset or relative XDG variables fall back to the home-directory defaults.
+
+| Stored files | XDG location | Default when unset |
+|---|---|---|
+| `library.sqlite3` and `assets/` | `$XDG_DATA_HOME/character-card-manager/` | `~/.local/share/character-card-manager/` |
+| Private `pairing-token` | `$XDG_CONFIG_HOME/character-card-manager/` | `~/.config/character-card-manager/` |
+
+Use `-data-dir` or `-config-dir` to override either location. If you previously ran with an explicit data directory, keep passing `-data-dir` to open that library. To keep using its existing token in place, also point `-config-dir` at the old directory. Nothing moves automatically. The desktop app does not write thumbnails to disk.
+
+### Keep library data out of Git
+
+Initialize or clone the code repository in this source folder. Keep the live library, pairing token, backups, and private exports outside the repository. If you set `-data-dir` or `-config-dir`, use absolute paths outside the repository. `.gitignore` excludes common local storage paths, but it does not untrack files already in Git or protect private exports saved under arbitrary names.
+
+The companion listens only on `127.0.0.1:8765` by default (`-port` changes the port). Requests need `Authorization: Bearer <token>`. To rotate the token, stop the companion, remove the token file from the configuration directory, and restart; the library remains intact.
+
+For browser requests from the same-ID Ardia fork, also pass `-origin chrome-extension://jkeelklilnekgjlbhkjdkcpegmnpajfm`. Origin checking is not a substitute for the token. The extension should keep the token in extension-owned contexts, never site content scripts, and call the numeric loopback address. No browser integration is enabled by starting the service.
+
+The companion logs authenticated site-import requests to standard error. Each line shows `POST /v1/site-imports`, the client type, and `saved`, `duplicate`, or `rejected`. This log does not include tokens, URLs, card names, or request contents.
+
+## macOS companion operations
+
+Run the commands in this section from the app source folder. Use `make -C /path/to/character-cabinet <target>` from another folder. The [Makefile](Makefile) uses the existing paths and the `local.ccm-companion` LaunchAgent.
+
+| Item | Path or setting |
+|---|---|
+| Staged LaunchAgent | `~/.local/state/character-card-manager/local.ccm-companion.plist` |
+| Installed LaunchAgent | `~/Library/LaunchAgents/local.ccm-companion.plist` |
+| Installed companion | `~/.local/state/character-card-manager/ccm-companion` |
+| Log file | `~/.local/state/character-card-manager/companion.log` |
+| Live database and assets | `~/.local/share/character-card-manager/` |
+| Pairing token | `~/.config/character-card-manager/pairing-token` |
+| Listener | `127.0.0.1:8765` |
+| Ardia origin | `chrome-extension://jkeelklilnekgjlbhkjdkcpegmnpajfm` |
+
+### Install, start, restart, and stop
+
+1. Make sure the staged LaunchAgent and installed companion binary exist at the paths above.
+2. Stop any companion that runs outside `launchd` before the first install.
+3. Run `make install` to validate and copy the staged LaunchAgent.
+
+`make install` also starts the LaunchAgent if it is not loaded. It does not build or update the companion binary. If you change the staged plist while the LaunchAgent is loaded, run `make stop` before `make install` to load the new settings.
+
+| Command | Action |
+|---|---|
+| `make start` | Load the installed LaunchAgent and start the companion. |
+| `make restart` | Send `SIGTERM` to the running companion for a clean shutdown. `KeepAlive` starts it again. |
+| `make stop` | Unload the LaunchAgent and stop the companion until the next start or login. |
+| `make logs` | Show the last 80 lines of the companion log. |
+
+The companion runs independently of the desktop window. The LaunchAgent starts at login after installation. `make restart` does not load an unloaded LaunchAgent.
+
+### Check the service and view logs
+
+```sh
+launchctl print "gui/$(id -u)/local.ccm-companion"
+lsof -nP -iTCP:8765 -sTCP:LISTEN
+make logs
+make logs LOG_ARGS='-n 200 -F'
+```
+
+`LOG_ARGS` passes options to `tail`. The last example shows 200 lines and follows new log entries. Press Control-C to stop watching the log without stopping the companion.
+
+If `launchctl` reports status 113, the LaunchAgent is not loaded. Use `make start` if the plist is installed. Use `make install` for the first install. If another process holds port 8765, identify it with `lsof` before you stop it or try to start the LaunchAgent again.
+
+### Back up the library
+
+```sh
+make backup
+```
+
+You can run the backup while the companion runs. The command prints the new `backup-*` directory under `~/.local/share/character-card-manager-backups/`. The directory contains `library.sqlite3` and `assets/`. The backup checks SQLite integrity and foreign keys. It copies the exact asset bytes in the database snapshot and checks each SHA-256.
+
+The backup excludes the pairing token, LaunchAgent, binaries, and logs. Keep the backup private because it includes card data and private notes. Keep both the database and the `assets/` directory when you copy a backup to another disk. The targets do not schedule backups or remove older copies.
+
+### Restore a backup
+
+1. Run `make stop` if the LaunchAgent is loaded.
+2. Run `make restore BACKUP='/path/to/backup-directory'` with the directory printed by `make backup`.
+3. Run `make start` only after the restore succeeds.
+4. Open the desktop Manager to check the restored cards and lorebooks.
+
+Restore requires the LaunchAgent to be unloaded and port 8765 to be free. Stop any manually started companion that uses this library before the restore. A database-only copy is not a full backup unless it also has every asset listed in the snapshot.
+
+Restore validates the backup before replacing the live library. It rejects a different library ID if it can read the current library ID. It does not change the pairing token. Changes made after the snapshot do not appear in the restored library.
+
+Restore prints the previous library's path under a `character-card-manager-pre-restore-*` directory next to the live library. Keep that directory until you verify the restore. If the restore stops during the directory move, do not start the companion. Locate the previous `library` directory first. If the live directory is missing, move that previous `library` directory to the live path before you start the companion.
+
+For custom data paths, use the Go command directly. For restore, pass the companion's actual port after you stop it.
+
+```sh
+mise exec -- go run ./cmd/ccm-companion -data-dir '/path/to/live-library' backup
+mise exec -- go run ./cmd/ccm-companion -data-dir '/path/to/live-library' -port 8765 restore '/path/to/backup-directory'
+```
+
+### Check the backup and restore code
+
+```sh
+mise exec -- go test -race ./cmd/ccm-companion
+```
+
+The test uses a disposable library. It checks backup with an open database, restore refusal on a busy port, corrupt asset rejection, and retention of the previous library.
+
+## Go library client
+
+The desktop app can use [`internal/libraryclient`](internal/libraryclient/client.go) without opening SQLite. Both the app and Ardia use the same companion.
+
+Call `libraryclient.Connect(ctx, port, token, expectedLibraryID)` with the companion port and pairing token. Pass an empty library ID only on the first connection. Use `LibraryID()` to get the ID for later connections. Keep the token in Go code, outside the web view. The client sends it only to numeric loopback, without proxies or redirects.
+
+- `ListCards` returns summaries and cover IDs. Use `GetCard` to read the document.
+- `OpenAsset` returns a binary stream. The caller must close it. `PutAsset` uploads directly from an `io.Reader`.
+- Card operations and lorebook revisions use the existing API. Browser migration, settings, and Wails bindings are outside this client.
+
+If the companion is unavailable or serves a different library, the client returns an error. It never opens another store. No API or database upgrade is needed to use this client.
+
+## Wails desktop Manager
+
+### Start the desktop app
+
+Make sure the companion is running. See [macOS companion operations](#macos-companion-operations) if you need to start it. Open **Character Cabinet** from Applications or Spotlight. The app bundle is at `/Applications/Character Cabinet.app`.
+
+To run the current source instead, use this command from the app source folder:
+
+```sh
+mise exec -- go run -tags desktop ./cmd/cabinet-desktop
+```
+
+The desktop command uses Wails v3 and needs the platform's native WebView build tools. The `desktop` tag keeps those tools optional for backend builds and tests. Go reads the existing XDG pairing-token file. The web view does not get the token, a companion URL, or direct filesystem access. Pass `-port` or `-config-dir` if the companion uses custom settings. To require the same library on a later launch, pass `-library-id` with the ID from the card count badge tooltip.
+
+### Update the desktop app
+
+1. Quit the desktop app.
+2. Run `make update-desktop` from the app source folder.
+3. Open **Character Cabinet** from Applications.
+
+The updated app requires macOS 27.0 or later. The first update renames an existing `Character Card Manager.app` to `Character Cabinet.app`. Character Cabinet keeps the existing bundle identifier, XDG library and configuration paths, and Ardia pairing.
+
+The command builds and signs a copy before it replaces the installed bundle. It generates the Finder icon from the desktop app’s original [SVG mark](cmd/cabinet-desktop/web/card-mark.svg). A failed update leaves the installed bundle unchanged. The command does not change the library or restart the companion.
+
+### Appearance
+
+Choose **Appearance** in the card library to switch between System, Light, and Dark. Select **Import Ghostty theme** to choose a theme file, including a file with no extension. Built-in Ghostty themes are in `/Applications/Ghostty.app/Contents/Resources/ghostty/themes` on macOS. Use Command–Shift–G in the file picker to open that folder.
+
+The app uses hexadecimal foreground and background colors, plus cursor, selection, and ANSI palette colors. It ignores unrelated terminal settings and does not follow configuration includes. The app saves the selected appearance and the last imported palette locally.
+
+### Browse and edit cards
+
+The Manager uses the Ardia 2.0.3.8 theme, icon, grid and card preview styles, Markdown renderer, and token estimate. The desktop copies live in [the embedded web directory](cmd/cabinet-desktop/web). Search by card name or sort the full library without loading card documents. Select a card to see its fields, animated artwork, and the linked lorebook revision and entries. Use Refresh after changing the library in Ardia.
+
+The grid uses still PNG thumbnails up to 320 pixels on the longest edge. It loads them as needed from `/library-assets/thumb/{sha256}`. A missing or oversized cover uses a placeholder. The detail view gets original PNG/APNG bytes from `/library-assets/{sha256}`, outside the JavaScript bindings. The desktop app does not change the originals.
+
+Select **Edit card** to change the card text, tags, greetings, or private notes. Save changes to the same library that Ardia uses. A text or metadata change in the library blocks a stale save and leaves the draft in the form. Saving keeps the cover, linked lorebook, and original imports unchanged. Private notes stay outside the card document. Select **Delete card** and confirm to remove the working card. The action keeps the original asset and lorebook.
+
+Use the current companion build for guarded saves. Restart an older companion with the same data directory, configuration directory, and Ardia origin. No schema change is required.
+
+### Import and export
+
+Use **Save to Manager** in the updated Ardia extension to save images from Chub, CharacterHub, BotBooru, Wyvern, and AICharacterCards. For BotBooru, the save includes the character’s alternate images. For AICharacterCards, it includes the site-hosted artwork and description images. Select **Gallery** beside the card cover to open the collapsed gallery. Select a section title in the card preview to open or close that section. Select a gallery image to open the image viewer. Select **Actual size** to inspect pixels at their saved size. Use the on-screen arrows or the Left and Right Arrow keys to move between images. Select one or more images and confirm **Remove selected** to remove them from that card. Save from the source page again to restore the available images. Reopen the preview if you save a gallery while the preview is open. Save an existing card again to add its gallery without creating another card. **Export PNG** does not include gallery images.
+
+The current companion upgrades the database to v5 for gallery links. Back up the library before starting the new companion. Older companion builds cannot open the upgraded database.
+
+Select **Import cards** to choose local PNG, APNG, or JSON card files. Select **Import lorebooks** to choose standalone JSON lorebooks. Lorebook imports do not create cards or change card links. The native picker gives the paths to Go. Go streams the original bytes to the companion, then records each import with its source filename. Embedded lorebooks stay linked to their imported revision. The Manager reports failed files separately from successful imports. Importing the same file again makes another library item but reuses the stored asset. Site imports still run in Ardia. Cover editing and folder sync are not part of the desktop UI.
+
+Select **Export PNG** from the card preview to write the saved card and its linked lorebook revision to a file. Export keeps APNG animation and does not include private notes. A card without artwork gets a plain PNG cover. The export replaces the card metadata in the output file without changing the original asset. The native save dialog gives the destination only to Go.
+
+### Manage lorebooks and card links
+
+Select **Lorebooks** to open the workspace. Search the library by title. Search the selected lorebook by entry name, keywords, or content. Use the entry form to change the name, keywords, content, or enabled state. **Advanced** shows the full JSON. The form preserves array and object entry formats, entry IDs, and fields you do not edit.
+
+Use **Revision history** to read an older revision. Select **Use as draft** to start a draft from that revision. Saving updates cards that follow latest and leaves pinned cards unchanged. From a card preview, **Open lorebook** opens the linked revision. **Change link** lets you pin a revision, follow latest, or detach the lorebook without changing the card text or artwork.
+
+The lorebook header shows **Imported with** when a card import records the source. The header shows **Likely from** for a single current card link without an import record at the time of the v4 database upgrade. The header shows **Origin unknown** when there is no record or the evidence is ambiguous. Later link changes do not change the recorded origin. The card name opens the source card when it is still in the library.
+
+The first start of the current companion upgrades the database to v4 and records these origins. The upgrade does not change existing documents, links, or files. Back up the live database before the upgrade. The previous companion cannot open a v4 database.
+
+### Regenerate Wails bindings
+
+After changing the desktop service or its models, regenerate the web view bindings:
+
+```sh
+mise exec -- go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0 generate bindings \
+  -f '-tags desktop' -b -noevents -d cmd/cabinet-desktop/web/bindings ./cmd/cabinet-desktop
+```
+
+## API v1
+
+JSON requests use `Content-Type: application/json`. Asset upload and retrieval are binary HTTP bodies, not base64 or extension messages. The service currently accepts PNG/APNG up to 256 MiB and JSON documents up to 4 MiB. List endpoints return JSON arrays and accept `limit` (1–200, default 100) and zero-based `offset`.
+
+| Method and path | Contract |
+|---|---|
+| `GET /v1/health` | Returns API and Ardia feature versions. Authenticated responses identify the database in `X-CCM-Library-ID`. If a request supplies that header, the companion rejects a different library before executing the request. |
+| `PUT /v1/migration/ardia/cards/{id}` | Copy a working Ardia card, preserving its ID and timestamps. Accepts `{document, cover_asset, imported_at, updated_at, metadata}`. Exact retries return `already_copied`; changed snapshots, ID collisions, and retries after deletion return 409. |
+| `GET /v1/migration/ardia/cards/{id}` | Read the copy receipt and its private legacy metadata. Ordinary card reads do not include the receipt. |
+| `POST /v1/assets` | Raw `image/png`, `image/apng`, or `application/json`; returns `sha256`, `media_type`, and `byte_count`. APNGs use the common `image/png` type on retrieval. |
+| `GET /v1/assets/{sha}` | Returns the exact original bytes. |
+| `POST /v1/imports` | `{kind, asset, source?, card_id?, metadata?, document?}`. New card imports can save private card metadata. A new PNG/APNG card import can supply a working document without changing the asset or its embedded lore. `asset` is the uploaded SHA-256. Kinds: `card` (PNG/APNG or JSON), `lorebook` (standalone JSON), `image` (PNG/APNG, no card created). Supply a source object such as `{site, remote_id, url, filename}` where known. |
+| `POST /v1/site-covers` | Accepts a separate cover as binary. Returns a PNG asset hash. PNG and APNG inputs pass through unchanged. JPEG, GIF, and WebP inputs convert to PNG. |
+| `POST /v1/site-imports` | Accepts `{source:{site,url,remote_id?}, asset?, document?, site_data?, cover_asset?, source_file_name?, gallery_assets?}`. Supply the original asset hash, or the parsed card document and an optional cover hash. An image asset can also have a working document. Supply `site_data` instead of `document` for JannyAI, Wyvern, or Character Tavern API responses. Character Tavern data can fill missing tags or greetings in an original image. Returns `{card_id,card_name,duplicate}`. A duplicate returns 200 and the existing card ID without recording another import. A site import can add up to 240 uploaded gallery assets to a new or existing card. A new card returns 201. |
+| `GET /v1/imports`, `GET /v1/imports/{id}` | List import history (optional `?card_id=…`) or read one import and its image attachments. |
+| `POST /v1/imports/{id}/lorebooks` | Attach a lorebook to one PNG/APNG import with `{id, pinned_revision?}`. Omitting the revision snapshots the latest at attach time. |
+| `POST /v1/cards` | Create a working card with `{document, cover_asset?, metadata?}`. The metadata object can hold private app fields and is not part of the card document. |
+| `GET /v1/cards`, `GET /v1/cards/{id}` | Get lightweight summaries, or get the document and its resolved lorebook ID and revision. |
+| `PATCH /v1/cards/{id}` | Independently change `document`, `cover_asset`, or `lorebook`. An optional `if_edit_version` from the card read rejects the patch with 409 if the card text or private metadata changed. Use a SHA-256 for the cover, or `null` to clear it. The book link is `{id, pinned_revision?}` (omitting the pin follows the latest), or `null` to detach. Omitted fields stay unchanged. |
+| `POST /v1/cards/{id}/png` | Streams a PNG or APNG for the saved card and its linked lorebook revision. Accepts `{creator?}` to replace the creator in the export only. Never writes to the library. |
+| `DELETE /v1/cards/{id}` | Deletes the working card, not its original assets or lorebooks. |
+| `POST /v1/cards/{id}/gallery/remove` | Accepts `{assets:[sha256,...]}` and returns the remaining gallery hashes in order. Removes only the selected links, not the stored files or links on other cards. |
+| `GET /v1/lorebooks`, `POST /v1/lorebooks` | List standalone and extracted lorebooks or create a new one with `{document}`. |
+| `GET /v1/lorebooks/{id}` | Read latest, or request `?revision=N` to load a snapshot. When known, `origin` gives `card_title`, `kind` (`imported`, `included`, or `inferred`), and `card_id` if the card still exists. |
+| `POST /v1/lorebooks/{id}/revisions` | Append `{document}` as a new revision, without changing older snapshots. |
+
+### Extension import contract
+
+Ardia 2.0.3.10 checks for `ardia_site_import` in `GET /v1/health` before it downloads a site card. It sends the original file or parsed site data to `POST /v1/site-imports`; the companion never requests the site URL. The companion checks for matching working content and, for unchanged original assets, an existing import. It checks and saves in one transaction. The desktop app can stay closed. Ardia 2.0.3.13 requires `ardia_site_processing: 1` and sends site API data without mapping card fields in the browser.
+
+For file imports outside the site flow, Ardia and the desktop app use the asset and import endpoints below. Original-file imports record provenance.
+
+1. Keep the existing in-browser APNG chunk transfer. From the worker, upload the reassembled original bytes to `POST /v1/assets`. For an authenticated asset read, use `fetch` then a Blob URL rather than a token in an image URL.
+2. Call `POST /v1/imports` with the digest, `kind: "card"`, and provenance. PNG/APNG card text can be read from `chara` or `ccv3` text chunks, including compressed chunks. The image is not decoded or re-encoded. Embedded books are extracted and the imported revision is pinned.
+3. Use the returned `card_id` to open the card. The API keeps its editable document and lorebook link separate. To build an extension-compatible card payload, fetch the resolved book revision and insert the linked document back into `character_book` in the proper card data object. Standalone SillyTavern world info and embedded Character Card lorebooks are stored as supplied, not converted between formats.
+4. To stage an upstream update, pass the existing `card_id` with a new card import. The import records the new original and any embedded lorebook, but does **not** change the current working card. Apply a cover or lorebook change explicitly via a patch.
+
+Files are deduplicated by bytes, not cards. Keep ordinary import duplicate detection separate from asset identity. Don't fall back silently to IndexedDB after a future cutover to the companion.
+
+### Use the companion as Ardia's active library
+
+This section describes the historical **2.0.3.8 source candidate**. Use the [compatibility workspace](../character-card-manager-compat/README.md#ardia-fork--botbooru) for newer Ardia candidates. The v3 database migration backfills private metadata from copy receipts. The current companion also runs later migrations.
+
+1. Back up the browser library and any existing app library.
+2. Close other Manager tabs and finish pending imports.
+3. In the candidate, open **Settings → paired-folder settings → Copy to local companion**.
+4. Choose **Preview copy** and resolve any skipped records.
+5. Enter the pairing token and choose **Verify copy and switch library**.
+6. Reopen the Manager and refresh any open card-site tabs.
+
+The switch requires an accepted copy or matching receipt for every current source card. A mismatch, unsupported card, or copy error blocks the switch. There is no automatic reconciliation of conflicting source edits. The candidate preserves the local IndexedDB copy and turns off paired-folder sync while paired. It does not roll back to IndexedDB if the companion stops.
+
+Ardia keeps the pairing token in extension-origin IndexedDB, isolated from site content scripts. The companion pins the database identity on requests. If the token or port changes, use **Reconnect active library** on the same settings page. Reconnect cannot change which database Ardia uses.
+
+The library UI still loads card text for its existing filters and token estimates. It fetches covers separately as they become visible and reads the complete cover for details and export. The backend does not generate thumbnails yet.
+
+### Copy an Ardia library before cutover
+
+The same-ID Ardia **2.0.3.7 source candidate** has a **Copy to local companion** page under Settings → paired-folder settings. It is separate from the existing card store and doesn't change which database the extension uses. Check it first in a disposable profile. This service upgrades an existing v1 SQLite store to v2 to add copy receipts; back up any existing app library before using the updated service with it.
+
+1. Start the companion with the exact extension origin (see above).
+2. In the extension, choose **Preview copy**. The preview reads cards one at a time without upgrading or writing IndexedDB. It does not contact the companion.
+3. Review skipped rows. This first pass supports inline PNG/APNG covers and cards with no cover. It does not fetch URL avatars, copy non-PNG images, read the paired folder, or migrate settings or credentials.
+4. Paste the pairing token and choose **Copy eligible cards**. The extension verifies each uploaded image digest and size and checks the copy acknowledgment. If the copy is interrupted, the same source snapshot can be retried; it will not overwrite app edits.
+5. Inspect the copies before any cutover. The current working lorebook becomes a pinned revision; artwork is stored byte-for-byte as a cover, not claimed to be the original source file. Private notes and other legacy metadata stay in the receipt, separate from portable character data. Source IndexedDB remains intact.
+
+## Storage notes
+
+Asset upload publishes the completed file before registering its metadata. Import records, card documents, and lorebook links commit together in SQLite. A failed import can leave an unused uploaded asset; this version does not delete or garbage-collect originals. Use the [backup and restore runbook](#back-up-the-library) for a verified copy of the database and its assets. Treat the pairing token as a secret, not part of a portable card export.

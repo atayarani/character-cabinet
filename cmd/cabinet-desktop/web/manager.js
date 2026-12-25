@@ -1,0 +1,737 @@
+import { DeleteCard, GetCard, GetLorebook, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
+import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
+import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
+import { renderCardPreviewMarkdown } from './preview-md.js';
+import { estimateCardDataTokens } from './estimate-tokens.js';
+
+const $ = id => document.getElementById(id);
+const list = $('card-grid');
+const search = $('search');
+const sort = $('sort');
+const status = $('library-status');
+const stats = $('stats');
+const pageSize = 24;
+const batchSize = 200;
+const compareNames = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+let cards = [];
+let page = 0;
+let detailRequest = 0;
+let currentCard;
+let opener;
+let gridChanged = false;
+let importing = false;
+let exporting = false;
+let deleting = false;
+const exportButton = $('export-png');
+const deleteButton = $('delete-card');
+const importCardsButton = $('import-cards');
+const importLorebooksButton = $('import-lorebooks');
+
+const editor = $('card-editor');
+const editorStatus = $('editor-status');
+const greetings = $('alternate-greetings');
+const discardDialog = $('discard-dialog');
+const deleteDialog = $('delete-dialog');
+const legacyKeys = {
+  name: 'char_name', description: 'char_persona', scenario: 'world_scenario',
+  first_mes: 'char_greeting', mes_example: 'example_dialogue',
+};
+let editBase;
+let saving = false;
+let discardAction;
+
+const element = (tag, className, text) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+const errorText = error => error?.message || String(error);
+const date = ms => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? dateFormat.format(ms) : 'Unknown';
+const textList = value => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()) : [];
+const cardData = card => card.document.data ?? card.document;
+function fieldKey(data, key) {
+  const alias = legacyKeys[key];
+  return alias && typeof data[key] !== 'string' && typeof data[alias] === 'string' ? alias : key;
+}
+
+function artwork(asset, title, thumbnail) {
+  const frame = element('div', thumbnail ? 'card-thumb' : 'portrait-frame');
+  const initial = /^./u.exec(title.trim())?.[0] || '?';
+  const placeholder = element('span', 'art-placeholder', initial.toUpperCase());
+  placeholder.setAttribute('aria-hidden', 'true');
+  frame.append(placeholder);
+  if (typeof asset !== 'string' || !/^[a-f0-9]{64}$/.test(asset)) {
+    if (!thumbnail) {
+      frame.setAttribute('role', 'img');
+      frame.setAttribute('aria-label', 'No cover artwork');
+    }
+    return frame;
+  }
+  const image = element('img', thumbnail ? 'card-avatar' : 'cc-preview-avatar');
+  image.alt = thumbnail ? '' : `Cover for ${title}`;
+  image.loading = thumbnail ? 'lazy' : 'eager';
+  image.decoding = 'async';
+  image.draggable = false;
+  image.addEventListener('load', () => {
+    image.classList.add('is-loaded');
+    placeholder.hidden = true;
+  }, { once: true });
+  image.addEventListener('error', () => {
+    image.remove();
+    if (!thumbnail) {
+      frame.setAttribute('role', 'img');
+      frame.setAttribute('aria-label', 'Cover artwork unavailable');
+    }
+  }, { once: true });
+  frame.append(image);
+  image.src = '/library-assets/' + (thumbnail ? 'thumb/' : '') + asset;
+  return frame;
+}
+
+function renderGrid() {
+  const terms = search.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+  const order = sort.value;
+  const matches = cards.filter(card => terms.every(term => card.title.toLocaleLowerCase().includes(term)));
+  matches.sort((a, b) => (order === 'title' ? 0 : b[order] - a[order]) || compareNames(a.title, b.title));
+  const pages = Math.max(1, Math.ceil(matches.length / pageSize));
+  page = Math.min(page, pages - 1);
+
+  stats.textContent = terms.length ? `${matches.length} of ${cards.length} cards` : `${cards.length} cards`;
+  status.hidden = matches.length !== 0;
+  status.classList.remove('is-error');
+  status.textContent = cards.length ? 'No cards match this search.' : 'Your library has no cards yet.';
+  $('pager').hidden = pages === 1;
+  $('page-count').textContent = `Page ${page + 1} of ${pages}`;
+  $('previous').disabled = page === 0;
+  $('next').disabled = page + 1 === pages;
+
+  list.replaceChildren(...matches.slice(page * pageSize, (page + 1) * pageSize).map(card => {
+    const item = element('li');
+    const button = element('button', 'card-item');
+    button.type = 'button';
+    button.dataset.cardId = card.id;
+    button.setAttribute('aria-label', card.title);
+    const info = element('div', 'card-info');
+    info.append(
+      element('span', 'card-name', card.title),
+      element('span', 'card-date', order === 'created_at' ? `Imported ${date(card.created_at)}` : `Edited ${date(card.updated_at)}`),
+    );
+    button.append(artwork(card.cover_asset, card.title, true), info);
+    button.addEventListener('click', () => void openCard(card, button));
+    item.append(button);
+    return item;
+  }));
+  $('content-scroll').scrollTop = 0;
+}
+
+function disableLibraryActions(disabled) {
+  importCardsButton.disabled = importLorebooksButton.disabled = $('refresh').disabled = $('browse-lorebooks').disabled = disabled;
+}
+
+async function refresh() {
+  disableLibraryActions(true);
+  search.disabled = sort.disabled = true;
+  $('pager').hidden = stats.hidden = true;
+  list.replaceChildren();
+  status.classList.remove('is-error');
+  status.hidden = false;
+  status.textContent = 'Loading cards…';
+  try {
+    const id = await LibraryID();
+    const summary = new Map();
+    for (let offset = 0; ; offset += batchSize) {
+      const batch = await ListCards(batchSize, offset);
+      for (const card of batch) summary.set(card.id, card);
+      if (batch.length < batchSize) break;
+    }
+    cards = [...summary.values()];
+    page = 0;
+    stats.title = `Library ID: ${id}`;
+    stats.hidden = false;
+    search.disabled = sort.disabled = false;
+    renderGrid();
+  } catch (error) {
+    cards = [];
+    status.classList.add('is-error');
+    status.textContent = `Could not load the library. ${errorText(error)}`;
+  } finally {
+    disableLibraryActions(importing);
+  }
+}
+
+async function importFiles(kind, button) {
+  if (button.disabled) return;
+  importing = true;
+  disableLibraryActions(true);
+  list.inert = true;
+  const report = $('import-report');
+  const status = $('import-status');
+  const errors = $('import-errors');
+  status.classList.remove('is-error');
+  status.textContent = `Waiting for the ${kind} import…`;
+  errors.replaceChildren();
+  errors.hidden = true;
+  report.hidden = false;
+  try {
+    const results = await ImportFiles(kind);
+    if (!results.length) {
+      report.hidden = true;
+      return;
+    }
+    const imported = results.filter(result => result.id).length;
+    const failed = results.filter(result => result.error);
+    if (kind === 'card') await refresh();
+    $('content-scroll').scrollTop = 0;
+    status.textContent = `Imported ${imported} ${kind}${imported === 1 ? '' : 's'}.` +
+      (failed.length ? ` Could not import ${failed.length} ${failed.length === 1 ? 'file' : 'files'}.` : '');
+    status.classList.toggle('is-error', failed.length > 0);
+    errors.replaceChildren(...failed.map(result => element('li', '', `${result.filename}: ${result.error}`)));
+    errors.hidden = failed.length === 0;
+  } catch (error) {
+    status.classList.add('is-error');
+    status.textContent = `Could not import ${kind}s. ${errorText(error)}`;
+    $('content-scroll').scrollTop = 0;
+  } finally {
+    importing = false;
+    disableLibraryActions(false);
+    list.inert = false;
+    if (document.activeElement === document.body) button.focus();
+  }
+}
+
+function markdown(text) {
+  const node = element('div', 'cc-preview-md');
+  node.innerHTML = renderCardPreviewMarkdown(text);
+  return node;
+}
+
+function field(label, value, rich = true) {
+  if (typeof value !== 'string' || !value.trim()) return;
+  const section = element('details', 'cc-preview-block');
+  section.open = true;
+  const surface = element('div', 'cc-preview-value-surface');
+  surface.append(rich ? markdown(value) : element('div', 'cc-preview-text', value));
+  section.append(element('summary', 'cc-preview-label', label), surface);
+  $('fields').append(section);
+}
+
+function setGalleryZoom(actualSize) {
+  const viewport = $('gallery-viewport');
+  viewport.dataset.zoom = actualSize ? 'actual' : 'fit';
+  viewport.scrollLeft = viewport.scrollTop = 0;
+  $('gallery-zoom').textContent = actualSize ? 'Fit to window' : 'Actual size';
+}
+
+const galleryViewer = $('gallery-viewer');
+let gallerySelection;
+
+function showGalleryImage(index) {
+  const { images, title } = gallerySelection;
+  if (index < 0 || index >= images.length) return;
+  gallerySelection.index = index;
+  const fullImage = $('gallery-full-image');
+  fullImage.src = '/library-assets/' + images[index];
+  fullImage.alt = `Gallery image ${index + 1} for ${title}`;
+  $('gallery-viewer-title').textContent = `Image ${index + 1} of ${images.length} · ${title}`;
+  $('gallery-prev').setAttribute('aria-disabled', String(index === 0));
+  $('gallery-next').setAttribute('aria-disabled', String(index === images.length - 1));
+  setGalleryZoom(false);
+}
+
+$('gallery-zoom').addEventListener('click', () => {
+  setGalleryZoom($('gallery-viewport').dataset.zoom !== 'actual');
+});
+$('gallery-prev').addEventListener('click', () => showGalleryImage(gallerySelection.index - 1));
+$('gallery-next').addEventListener('click', () => showGalleryImage(gallerySelection.index + 1));
+galleryViewer.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  showGalleryImage(gallerySelection.index + (event.key === 'ArrowLeft' ? -1 : 1));
+});
+
+const galleryTools = $('gallery-tools');
+const galleryRemove = $('gallery-remove');
+const galleryRemoveDialog = $('gallery-remove-dialog');
+
+function selectedGalleryImages() {
+  return Array.from($('gallery-images').querySelectorAll('input:checked'), input => input.value);
+}
+
+$('gallery-images').addEventListener('change', () => {
+  galleryRemove.disabled = selectedGalleryImages().length === 0;
+});
+galleryRemove.addEventListener('click', () => {
+  const count = selectedGalleryImages().length;
+  if (!currentCard || !count || galleryTools.disabled || galleryRemoveDialog.open) return;
+  $('gallery-remove-title').textContent = count === 1 ? 'Remove 1 image from the gallery?' : `Remove ${count} images from the gallery?`;
+  galleryRemoveDialog.returnValue = '';
+  galleryRemoveDialog.showModal();
+});
+galleryRemoveDialog.addEventListener('close', async () => {
+  if (galleryRemoveDialog.returnValue !== 'remove' || !currentCard || galleryTools.disabled) return;
+  const assets = selectedGalleryImages();
+  if (!assets.length) return;
+  const card = currentCard;
+  const status = $('gallery-status');
+  galleryTools.disabled = true;
+  status.hidden = true;
+  try {
+    const remaining = await RemoveGalleryImages(card.id, assets);
+    if (card !== currentCard) return;
+    card.gallery_assets = remaining;
+    showGallery(card);
+    if ($('card-gallery').hidden) {
+      notice('Gallery images removed.');
+      $('card-title').focus();
+    } else {
+      $('gallery-title').focus();
+    }
+  } catch (error) {
+    if (card !== currentCard) return;
+    status.textContent = `Could not remove the gallery images. ${errorText(error)}`;
+    status.classList.add('is-error');
+    status.hidden = false;
+  } finally {
+    galleryTools.disabled = false;
+    if (card === currentCard && !status.hidden) galleryRemove.focus();
+  }
+});
+
+function showGallery(card) {
+  galleryRemove.disabled = true;
+  $('gallery-status').hidden = true;
+  const images = (card.gallery_assets ?? []).filter(asset => typeof asset === 'string' && /^[a-f0-9]{64}$/.test(asset));
+  $('show-gallery').hidden = $('card-gallery').hidden = images.length === 0;
+  $('show-gallery').textContent = `Gallery (${images.length})`;
+  $('gallery-images').replaceChildren(...images.map((asset, i) => {
+    const item = element('li');
+    const image = element('img');
+    image.alt = `Gallery image ${i + 1} for ${card.title}`;
+    image.loading = 'lazy';
+    image.decoding = 'async';
+    image.src = '/library-assets/' + asset;
+    const tile = element('button', 'gallery-tile');
+    tile.type = 'button';
+    tile.setAttribute('aria-label', `Open gallery image ${i + 1} for ${card.title}`);
+    tile.setAttribute('aria-haspopup', 'dialog');
+    tile.addEventListener('click', () => {
+      gallerySelection = { images, title: card.title };
+      showGalleryImage(i);
+      tile.focus();
+      galleryViewer.showModal();
+    });
+    const selection = element('label', 'gallery-selection');
+    const checkbox = element('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = asset;
+    checkbox.setAttribute('aria-label', `Select gallery image ${i + 1}`);
+    selection.append(checkbox);
+    tile.append(image);
+    item.append(tile, selection);
+    return item;
+  }));
+}
+
+function showCard(card) {
+  const d = cardData(card);
+  $('card-title').textContent = card.title;
+  const note = card.metadata?.privateNote;
+  $('private-note-preview').hidden = typeof note !== 'string' || !note.trim();
+  $('private-note-text').textContent = $('private-note-preview').hidden ? '' : note;
+  $('portrait').replaceChildren(artwork(card.cover_asset, card.title, false));
+  showGallery(card);
+  const tokens = estimateCardDataTokens({ data: d });
+  $('card-meta').replaceChildren(...[
+    ['Imported', date(card.created_at)],
+    ['Last edited', date(card.updated_at)],
+    ['Card text tokens', `≈ ${tokens.toLocaleString()}`],
+    ['Card version', d.character_version],
+  ].filter(([, value]) => typeof value === 'string' && value.trim()).map(([label, value]) => {
+    const row = element('div', 'cc-preview-meta__row');
+    row.append(element('dt', '', label), element('dd', '', value));
+    return row;
+  }));
+  $('fields').replaceChildren();
+  field('Tags', textList(d.tags).join(', '), false);
+  field('Creator', d.creator, false);
+  field('Description', d[fieldKey(d, 'description')]);
+  field('Personality', d.personality);
+  field('Scenario', d[fieldKey(d, 'scenario')]);
+  field('Creator notes', d.creator_notes);
+  field('System prompt', d.system_prompt);
+  field('First message', d[fieldKey(d, 'first_mes')]);
+  textList(d.alternate_greetings).forEach((value, i) => field(`Alternate greeting ${i + 1}`, value));
+  field('Example messages', d[fieldKey(d, 'mes_example')]);
+  field('Post-history instructions', d.post_history_instructions);
+}
+
+async function loadLorebook(card, request) {
+  const lore = $('lorebook-status');
+  $('open-linked-book').hidden = !card.lorebook;
+  lore.classList.remove('is-error');
+  if (!card.lorebook) {
+    lore.textContent = 'No lorebook linked.';
+    return;
+  }
+  const { id, revision, pinned_revision: pin } = card.lorebook;
+  const link = pin ? `Pinned to revision ${pin}` : `Follows latest · Revision ${revision}`;
+  lore.textContent = link;
+  try {
+    const book = await GetLorebook(id, revision);
+    if (request === detailRequest) lore.textContent = `${book.title} · ${link}`;
+  } catch (error) {
+    if (request !== detailRequest) return;
+    lore.classList.add('is-error');
+    lore.textContent = `${link}. Could not read the lorebook title. ${errorText(error)}`;
+  }
+}
+
+async function openCard(summary, button) {
+  const request = ++detailRequest;
+  currentCard = null;
+  opener = button;
+  $('library').hidden = true;
+  $('detail').hidden = false;
+  $('card-preview').hidden = true;
+  $('save-notice').hidden = true;
+  $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = true;
+  $('detail-status').hidden = false;
+  $('detail-status').classList.remove('is-error');
+  $('detail-status').textContent = `Loading ${summary.title}…`;
+  $('detail-scroll').scrollTop = 0;
+  $('back').focus();
+  try {
+    const card = await GetCard(summary.id);
+    if (request !== detailRequest) return;
+    $('card-gallery').open = false;
+    $('card-info-details').open = $('private-note-preview').open = $('card-lorebook').open = true;
+    showCard(card);
+    currentCard = card;
+    $('detail-status').hidden = true;
+    $('card-preview').hidden = false;
+    $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = false;
+    void loadLorebook(card, request);
+  } catch (error) {
+    if (request !== detailRequest) return;
+    $('detail-status').classList.add('is-error');
+    $('detail-status').textContent = `Could not load the card. ${errorText(error)}`;
+  }
+}
+
+function numberGreetings() {
+  for (const [i, row] of Array.from(greetings.children).entries()) {
+    row.querySelector('label > span').textContent = `Alternate greeting ${i + 1}`;
+    row.querySelector('button').setAttribute('aria-label', `Remove alternate greeting ${i + 1}`);
+  }
+}
+
+function addGreeting(value = '') {
+  const row = element('div', 'greeting-row');
+  const label = element('label', 'form-group');
+  const input = element('textarea', 'ccm-textarea');
+  input.rows = 3;
+  input.value = value;
+  label.append(element('span'), input);
+  const remove = element('button', 'ccm-btn ccm-btn--secondary', 'Remove greeting');
+  remove.type = 'button';
+  remove.addEventListener('click', () => {
+    const focus = row.nextElementSibling?.querySelector('textarea') || $('add-greeting');
+    row.remove();
+    numberGreetings();
+    focus.focus();
+  });
+  row.append(label, remove);
+  greetings.append(row);
+  return input;
+}
+
+function editorValues() {
+  return {
+    ...Object.fromEntries(new FormData(editor)),
+    alternate_greetings: Array.from(greetings.querySelectorAll('textarea'), input => input.value),
+  };
+}
+
+function startEdit() {
+  if (!currentCard) return;
+  if (!currentCard.edit_version) {
+    $('detail-status').textContent = 'Restart the companion with the current build before editing cards.';
+    $('detail-status').classList.add('is-error');
+    $('detail-status').hidden = false;
+    return;
+  }
+  const data = cardData(currentCard);
+  for (const input of editor.querySelectorAll('[name]')) {
+    const value = input.name === 'privateNote' ? currentCard.metadata?.privateNote : data[fieldKey(data, input.name)];
+    input.value = input.name === 'tags' ? textList(value).join(', ') : (typeof value === 'string' ? value : '');
+  }
+  greetings.replaceChildren();
+  for (const value of textList(data.alternate_greetings)) addGreeting(value);
+  numberGreetings();
+  editBase = editorValues();
+  $('editor-title').textContent = `Edit ${currentCard.title}`;
+  $('detail-mode').textContent = 'Edit card';
+  $('card-preview').hidden = true;
+  $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = true;
+  $('detail-status').hidden = true;
+  $('save-notice').hidden = true;
+  editorStatus.textContent = '';
+  editor.hidden = false;
+  $('detail-scroll').scrollTop = 0;
+  $('edit-name').focus({ preventScroll: true });
+}
+
+function stopEdit() {
+  editor.hidden = true;
+  editor.reset();
+  greetings.replaceChildren();
+  editBase = undefined;
+  $('detail-mode').textContent = 'Card preview';
+  $('card-preview').hidden = false;
+  $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = false;
+  $('detail-scroll').scrollTop = 0;
+  $('edit-card').focus();
+}
+
+function hasDraft() {
+  return editBase && JSON.stringify(editorValues()) !== JSON.stringify(editBase);
+}
+
+function leaveEditor(action) {
+  if (saving || exporting || deleting || discardDialog.open || deleteDialog.open) return;
+  if (!editor.hidden && hasDraft()) {
+    discardAction = action;
+    discardDialog.returnValue = '';
+    discardDialog.showModal();
+    return;
+  }
+  action();
+}
+
+async function saveCard(event) {
+  event.preventDefault();
+  if (saving || !editBase || !currentCard) return;
+  if (!hasDraft()) {
+    stopEdit();
+    return;
+  }
+  const changes = editorValues();
+  const fields = {};
+  const data = cardData(currentCard);
+  let note = null;
+  for (const [name, value] of Object.entries(changes)) {
+    if (JSON.stringify(editBase[name]) === JSON.stringify(value)) continue;
+    switch (name) {
+      case 'privateNote': note = value; break;
+      case 'tags': fields.tags = value.split(',').map(tag => tag.trim()).filter(Boolean); break;
+      case 'alternate_greetings': fields.alternate_greetings = textList(value); break;
+      default: fields[fieldKey(data, name)] = value;
+    }
+  }
+  saving = true;
+  $('editor-inputs').disabled = $('save-card').disabled = $('cancel-edit').disabled = $('back').disabled = true;
+  editorStatus.classList.remove('is-error');
+  editorStatus.textContent = 'Saving…';
+  let saved;
+  try {
+    saved = await SaveCardEdits(currentCard.id, currentCard.edit_version, fields, note);
+  } catch (error) {
+    editorStatus.classList.add('is-error');
+    editorStatus.textContent = `Your edits are still in the form. Could not save: ${errorText(error)}`;
+  } finally {
+    saving = false;
+    $('editor-inputs').disabled = $('save-card').disabled = $('cancel-edit').disabled = $('back').disabled = false;
+  }
+  if (!saved) {
+    $('save-card').focus({ preventScroll: true });
+    return;
+  }
+  currentCard = saved;
+  const summary = cards.find(card => card.id === saved.id);
+  if (summary) {
+    const { title, updated_at, cover_asset } = saved;
+    gridChanged ||= summary.title !== title || summary.updated_at !== updated_at || summary.cover_asset !== cover_asset;
+    Object.assign(summary, { title, updated_at, cover_asset });
+  }
+  stopEdit();
+  showCard(saved);
+  notice('Changes saved to the shared library.');
+  void loadLorebook(saved, ++detailRequest);
+}
+
+function notice(text, error = false) {
+  const node = $('save-notice');
+  node.textContent = text;
+  node.classList.toggle('is-error', error);
+  node.hidden = false;
+}
+
+async function deleteCurrentCard() {
+  if (!currentCard || deleting || exporting || !editor.hidden) return;
+  const card = currentCard;
+
+  deleting = true;
+  deleteButton.disabled = $('back').disabled = $('edit-card').disabled = exportButton.disabled =
+    $('open-linked-book').disabled = $('manage-linked-book').disabled = true;
+  notice(`Deleting ${card.title}…`);
+  try {
+    await DeleteCard(card.id);
+  } catch (error) {
+    notice(`Could not delete the card. ${errorText(error)}`, true);
+    return;
+  } finally {
+    deleting = false;
+    deleteButton.disabled = $('back').disabled = $('edit-card').disabled = exportButton.disabled =
+      $('open-linked-book').disabled = $('manage-linked-book').disabled = false;
+    deleteButton.focus();
+  }
+  cards = cards.filter(item => item.id !== card.id);
+  gridChanged = true;
+  closeCard();
+}
+
+async function exportPNG() {
+  if (!currentCard || !editor.hidden || exporting) return;
+  exporting = true;
+  exportButton.disabled = deleteButton.disabled = $('edit-card').disabled = $('back').disabled =
+    $('open-linked-book').disabled = $('manage-linked-book').disabled = true;
+  $('save-notice').hidden = true;
+  try {
+    if (await ExportPNG(currentCard.id)) notice('PNG exported.');
+  } catch (error) {
+    notice(`Could not export the PNG. ${errorText(error)}`, true);
+  } finally {
+    exporting = false;
+    exportButton.disabled = deleteButton.disabled = $('edit-card').disabled = $('back').disabled =
+      $('open-linked-book').disabled = $('manage-linked-book').disabled = false;
+    exportButton.focus();
+  }
+}
+
+function closeCard() {
+  if (!editor.hidden) stopEdit();
+  ++detailRequest;
+  currentCard = null;
+  $('detail').hidden = true;
+  $('portrait').replaceChildren();
+  $('gallery-images').replaceChildren();
+  $('fields').replaceChildren();
+  $('private-note-text').textContent = '';
+  $('library').hidden = false;
+  if (gridChanged) {
+    const id = opener?.dataset.cardId;
+    renderGrid();
+    opener = id && list.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
+    gridChanged = false;
+  }
+  (opener?.isConnected ? opener : search).focus();
+}
+
+function resetPage() {
+  page = 0;
+  renderGrid();
+}
+
+search.addEventListener('input', resetPage);
+sort.addEventListener('change', resetPage);
+$('previous').addEventListener('click', () => {
+  --page;
+  renderGrid();
+  if ($('previous').disabled) $('next').focus();
+});
+$('next').addEventListener('click', () => {
+  ++page;
+  renderGrid();
+  if ($('next').disabled) $('previous').focus();
+});
+$('refresh').addEventListener('click', () => void refresh());
+importCardsButton.addEventListener('click', () => void importFiles('card', importCardsButton));
+importLorebooksButton.addEventListener('click', () => void importFiles('lorebook', importLorebooksButton));
+$('show-gallery').addEventListener('click', () => {
+  $('card-gallery').open = true;
+  const title = $('gallery-title');
+  title.scrollIntoView({ block: 'start' });
+  title.focus({ preventScroll: true });
+});
+$('edit-card').addEventListener('click', startEdit);
+exportButton.addEventListener('click', exportPNG);
+deleteButton.addEventListener('click', () => {
+  if (!currentCard || deleteDialog.open) return;
+  $('delete-title').textContent = `Delete “${currentCard.title}”?`;
+  deleteDialog.returnValue = '';
+  deleteDialog.showModal();
+});
+deleteDialog.addEventListener('close', () => {
+  if (deleteDialog.returnValue === 'delete') void deleteCurrentCard();
+});
+function showOriginCard(origin) {
+  const { card_id: id, card_title: title } = origin;
+  void openCard({ id, title }, list.querySelector(`[data-card-id="${CSS.escape(id)}"]`));
+}
+
+$('browse-lorebooks').addEventListener('click', () => {
+  $('library').hidden = true;
+  openLorebooks({ onOpenOrigin: showOriginCard, onClose: () => {
+    $('library').hidden = false;
+    $('browse-lorebooks').focus();
+  } });
+});
+$('manage-linked-book').addEventListener('click', () => {
+  if (!currentCard) return;
+  openLorebookLink(currentCard, saved => {
+    currentCard = saved;
+    void loadLorebook(saved, ++detailRequest);
+    $('manage-linked-book').focus();
+  });
+});
+$('open-linked-book').addEventListener('click', () => {
+  const card = currentCard;
+  if (!card?.lorebook) return;
+  $('detail').hidden = true;
+  openLorebooks({
+    id: card.lorebook.id,
+    revision: card.lorebook.revision,
+    onOpenOrigin: showOriginCard,
+    onClose: async () => {
+      $('detail').hidden = false;
+      $('open-linked-book').focus();
+      if (card.lorebook.pinned_revision) return;
+      const request = ++detailRequest;
+      try {
+        const saved = await GetCard(card.id);
+        if (request === detailRequest) {
+          currentCard = saved;
+          void loadLorebook(saved, request);
+        }
+      } catch (error) {
+        if (request === detailRequest) notice(`Could not refresh the card. ${errorText(error)}`, true);
+      }
+    }
+  });
+});
+$('back').addEventListener('click', () => leaveEditor(closeCard));
+$('cancel-edit').addEventListener('click', () => leaveEditor(stopEdit));
+$('add-greeting').addEventListener('click', () => {
+  const input = addGreeting();
+  numberGreetings();
+  input.focus();
+});
+editor.addEventListener('submit', saveCard);
+discardDialog.addEventListener('close', () => {
+  if (discardDialog.returnValue === 'discard') discardAction?.();
+  discardAction = undefined;
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || $('detail').hidden || deleteDialog.open || discardDialog.open || $('book-link-dialog').open || event.defaultPrevented) return;
+  leaveEditor(editor.hidden ? closeCard : stopEdit);
+});
+window.addEventListener('beforeunload', event => {
+  if (saving || exporting || deleting || hasDraft() || hasLorebookDraft()) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+void refresh();

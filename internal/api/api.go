@@ -1,0 +1,372 @@
+// Package api exposes the store to paired, local clients.
+package api
+
+import (
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"mime"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/atayarani/character-cabinet/internal/store"
+)
+
+type server struct {
+	store *store.Store
+}
+
+// New serves requests for one numeric loopback host:port and at most one
+// browser origin. Local CLI requests without Origin still require the token.
+func New(db *store.Store, host, origin, token string) http.Handler {
+	s := server{store: db}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
+		reply(w, http.StatusOK, map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1}, nil)
+	})
+	mux.HandleFunc("PUT /v1/migration/ardia/cards/{id}", s.copyArdiaCard)
+	mux.HandleFunc("GET /v1/migration/ardia/cards/{id}", s.getArdiaReceipt)
+	mux.HandleFunc("POST /v1/assets", s.putAsset)
+	mux.HandleFunc("POST /v1/site-covers", s.putSiteCover)
+	mux.HandleFunc("GET /v1/assets/{sha}", s.getAsset)
+	mux.HandleFunc("GET /v1/cards", s.listCards)
+	mux.HandleFunc("POST /v1/cards", s.createCard)
+	mux.HandleFunc("GET /v1/cards/{id}", s.getCard)
+	mux.HandleFunc("POST /v1/cards/{id}/png", s.exportCardPNG)
+	mux.HandleFunc("PATCH /v1/cards/{id}", s.patchCard)
+	mux.HandleFunc("DELETE /v1/cards/{id}", s.deleteCard)
+	mux.HandleFunc("POST /v1/cards/{id}/gallery/remove", s.removeGalleryImages)
+	mux.HandleFunc("GET /v1/lorebooks", s.listLorebooks)
+	mux.HandleFunc("POST /v1/lorebooks", s.createLorebook)
+	mux.HandleFunc("GET /v1/lorebooks/{id}", s.getLorebook)
+	mux.HandleFunc("POST /v1/lorebooks/{id}/revisions", s.reviseLorebook)
+	mux.HandleFunc("GET /v1/imports", s.listImports)
+	mux.HandleFunc("POST /v1/imports", s.importAsset)
+	mux.HandleFunc("POST /v1/site-imports", s.importSiteCard)
+	mux.HandleFunc("GET /v1/imports/{id}", s.getImport)
+	mux.HandleFunc("POST /v1/imports/{id}/lorebooks", s.attachLorebook)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Vary", "Origin")
+		requestOrigin := r.Header.Get("Origin")
+		if r.Host != host || (requestOrigin != "" && requestOrigin != origin) {
+			problem(w, http.StatusForbidden, "Unexpected Host or Origin")
+			return
+		}
+		if requestOrigin != "" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Expose-Headers", "X-CCM-Library-ID")
+		}
+		if r.Method == http.MethodOptions && requestOrigin != "" {
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CCM-Library-ID")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			problem(w, http.StatusUnauthorized, "Pairing token required")
+			return
+		}
+		w.Header().Set("X-CCM-Library-ID", db.LibraryID())
+		pinned := r.Header.Get("X-CCM-Library-ID")
+		if pinned != "" && pinned != db.LibraryID() {
+			problem(w, http.StatusConflict, "This is not the library paired with Ardia")
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func problem(w http.ResponseWriter, status int, message string) {
+	reply(w, status, map[string]string{"error": message}, nil)
+}
+
+func reply(w http.ResponseWriter, status int, value any, err error) {
+	if err != nil {
+		var size *http.MaxBytesError
+		switch {
+		case errors.Is(err, store.ErrInvalid):
+			problem(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, store.ErrNotFound):
+			problem(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, store.ErrConflict):
+			problem(w, http.StatusConflict, err.Error())
+		case errors.Is(err, store.ErrUnsupported):
+			problem(w, http.StatusUnsupportedMediaType, err.Error())
+		case errors.Is(err, store.ErrTooLarge), errors.As(err, &size):
+			problem(w, http.StatusRequestEntityTooLarge, "Content too large")
+		default:
+			log.Printf("store error: %v", err)
+			problem(w, http.StatusInternalServerError, "Store operation failed")
+		}
+		return
+	}
+	if status == http.StatusNoContent {
+		w.WriteHeader(status)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func decode[T any](w http.ResponseWriter, r *http.Request) (T, error) {
+	var value T
+	if mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mediaType != "application/json" {
+		return value, fmt.Errorf("%w: expected application/json", store.ErrUnsupported)
+	}
+	body := http.MaxBytesReader(w, r.Body, store.MaxDocument+(64<<10))
+	d := json.NewDecoder(body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(&value); err != nil {
+		var size *http.MaxBytesError
+		if errors.As(err, &size) {
+			return value, err
+		}
+		return value, fmt.Errorf("%w: invalid request document", store.ErrInvalid)
+	}
+	var extra any
+	if err := d.Decode(&extra); err != io.EOF {
+		var size *http.MaxBytesError
+		if errors.As(err, &size) {
+			return value, err
+		}
+		return value, fmt.Errorf("%w: expected one request document", store.ErrInvalid)
+	}
+	return value, nil
+}
+
+func pagination(r *http.Request) (limit, offset int, err error) {
+	limit = 100
+	query := r.URL.Query()
+	if v := query.Get("limit"); v != "" {
+		limit, err = strconv.Atoi(v)
+		if err != nil {
+			return 0, 0, fmt.Errorf("%w: limit must be an integer", store.ErrInvalid)
+		}
+	}
+	if v := query.Get("offset"); v != "" {
+		offset, err = strconv.Atoi(v)
+		if err != nil {
+			return 0, 0, fmt.Errorf("%w: offset must be an integer", store.ErrInvalid)
+		}
+	}
+	return
+}
+
+func (s server) putAsset(w http.ResponseWriter, r *http.Request) {
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	a, err := s.store.PutAsset(r.Context(), mediaType, r.Body)
+	reply(w, http.StatusCreated, a, err)
+}
+
+func (s server) putSiteCover(w http.ResponseWriter, r *http.Request) {
+	asset, err := s.store.PutSiteCover(r.Context(), r.Body)
+	reply(w, http.StatusCreated, asset, err)
+}
+
+func (s server) getAsset(w http.ResponseWriter, r *http.Request) {
+	a, err := s.store.GetAsset(r.Context(), r.PathValue("sha"))
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	file, err := s.store.OpenAsset(a)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", a.MediaType)
+	w.Header().Set("ETag", `"`+a.SHA256+`"`)
+	http.ServeContent(w, r, a.SHA256, time.Time{}, file)
+}
+
+func (s server) listCards(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	cards, err := s.store.ListCards(r.Context(), limit, offset)
+	reply(w, http.StatusOK, cards, err)
+}
+
+func (s server) createCard(w http.ResponseWriter, r *http.Request) {
+	type input struct {
+		Document json.RawMessage `json:"document"`
+		Cover    *string         `json:"cover_asset"`
+		Metadata json.RawMessage `json:"metadata"`
+	}
+	in, err := decode[input](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	card, err := s.store.CreateCard(r.Context(), in.Document, in.Cover, in.Metadata)
+	reply(w, http.StatusCreated, card, err)
+}
+
+func (s server) getCard(w http.ResponseWriter, r *http.Request) {
+	card, err := s.store.GetCard(r.Context(), r.PathValue("id"))
+	reply(w, http.StatusOK, card, err)
+}
+
+func (s server) patchCard(w http.ResponseWriter, r *http.Request) {
+	patch, err := decode[store.CardPatch](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	card, err := s.store.PatchCard(r.Context(), r.PathValue("id"), patch)
+	reply(w, http.StatusOK, card, err)
+}
+
+func (s server) deleteCard(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusNoContent, nil, s.store.DeleteCard(r.Context(), r.PathValue("id")))
+}
+
+func (s server) removeGalleryImages(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[struct {
+		Assets []string `json:"assets"`
+	}](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	remaining, err := s.store.RemoveGalleryImages(r.Context(), r.PathValue("id"), in.Assets)
+	reply(w, http.StatusOK, remaining, err)
+}
+
+func (s server) listLorebooks(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	books, err := s.store.ListLorebooks(r.Context(), limit, offset)
+	reply(w, http.StatusOK, books, err)
+}
+
+type document struct {
+	Document json.RawMessage `json:"document"`
+}
+
+func (s server) createLorebook(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[document](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	book, err := s.store.CreateLorebook(r.Context(), in.Document)
+	reply(w, http.StatusCreated, book, err)
+}
+
+func (s server) getLorebook(w http.ResponseWriter, r *http.Request) {
+	var revision *int64
+	if raw := r.URL.Query().Get("revision"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			problem(w, http.StatusBadRequest, "Revision must be an integer")
+			return
+		}
+		revision = &n
+	}
+	book, err := s.store.GetLorebook(r.Context(), r.PathValue("id"), revision)
+	reply(w, http.StatusOK, book, err)
+}
+
+func (s server) reviseLorebook(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[document](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	book, err := s.store.ReviseLorebook(r.Context(), r.PathValue("id"), in.Document)
+	reply(w, http.StatusCreated, book, err)
+}
+
+func (s server) listImports(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	imports, err := s.store.ListImports(r.Context(), r.URL.Query().Get("card_id"), limit, offset)
+	reply(w, http.StatusOK, imports, err)
+}
+
+func (s server) importSiteCard(w http.ResponseWriter, r *http.Request) {
+	client, outcome := "local", "rejected"
+	if r.Header.Get("Origin") != "" {
+		client = "extension"
+	}
+	defer func() {
+		log.Printf("POST /v1/site-imports client=%s result=%s", client, outcome)
+	}()
+	in, err := decode[store.SiteImport](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	result, err := s.store.ImportSiteCard(r.Context(), in)
+	status := http.StatusCreated
+	if err == nil {
+		outcome = "saved"
+		if result.Duplicate {
+			outcome, status = "duplicate", http.StatusOK
+		}
+	}
+	reply(w, status, result, err)
+}
+
+func (s server) importAsset(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[store.ImportRequest](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	result, err := s.store.Import(r.Context(), in)
+	reply(w, http.StatusCreated, result, err)
+}
+
+func (s server) getImport(w http.ResponseWriter, r *http.Request) {
+	result, err := s.store.GetImport(r.Context(), r.PathValue("id"))
+	reply(w, http.StatusOK, result, err)
+}
+
+func (s server) attachLorebook(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[store.BookLink](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	result, err := s.store.AttachLorebook(r.Context(), r.PathValue("id"), in)
+	reply(w, http.StatusCreated, result, err)
+}
+
+func (s server) copyArdiaCard(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[store.ArdiaCardCopy](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	result, err := s.store.CopyArdiaCard(r.Context(), r.PathValue("id"), in)
+	status := http.StatusCreated
+	if result.Status == "already_copied" {
+		status = http.StatusOK
+	}
+	reply(w, status, result, err)
+}
+
+func (s server) getArdiaReceipt(w http.ResponseWriter, r *http.Request) {
+	receipt, err := s.store.GetArdiaReceipt(r.Context(), r.PathValue("id"))
+	reply(w, http.StatusOK, receipt, err)
+}

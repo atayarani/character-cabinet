@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Character Cabinet</title>
+  <link rel="icon" href="card-mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="manager.css">
+  <link rel="stylesheet" href="lorebooks.css">
+</head>
+<body>
+  <main class="main-content" id="library">
+    <header class="toolbar">
+      <div class="library-view-head">
+        <div class="app-brand">
+          <img class="app-brand-logo" src="card-mark.svg" width="38" height="38" alt="">
+          <div class="library-view-copy">
+            <h1 class="app-brand-title">Character Cabinet</h1>
+            <p class="library-view-desc">Your local SillyTavern library</p>
+          </div>
+        </div>
+        <div class="library-head-actions">
+          <span class="stats-badge" id="stats" hidden></span>
+          <button class="ccm-btn ccm-btn--secondary" id="appearance" type="button" aria-haspopup="dialog">Appearance</button>
+          <button class="ccm-btn ccm-btn--secondary" id="refresh" type="button">Refresh</button>
+        </div>
+      </div>
+      <div class="library-tools">
+        <button class="ccm-btn ccm-btn--primary" id="import-cards" type="button">Import cards</button>
+        <button class="ccm-btn ccm-btn--secondary" id="import-lorebooks" type="button">Import lorebooks</button>
+        <button class="ccm-btn ccm-btn--secondary" id="browse-lorebooks" type="button">Lorebooks</button>
+        <div class="search-box" role="search">
+          <input type="search" id="search" class="ccm-input" aria-label="Search by card name" placeholder="Search by card name">
+        </div>
+        <label class="sort-toolbar">
+          <span>Sort</span>
+          <select id="sort" class="ccm-select">
+            <option value="updated_at">Recently edited</option>
+            <option value="created_at">Recently imported</option>
+            <option value="title">Name</option>
+          </select>
+        </label>
+      </div>
+    </header>
+    <div class="content-scroll" id="content-scroll">
+      <div class="import-report" id="import-report" hidden>
+        <p id="import-status" role="status"></p>
+        <ul id="import-errors" hidden></ul>
+      </div>
+      <p class="library-status" id="library-status" role="status">Loading cards…</p>
+      <ul class="card-grid" id="card-grid" aria-label="Cards"></ul>
+    </div>
+    <nav class="pager" id="pager" aria-label="Card pages" hidden>
+      <button class="ccm-btn ccm-btn--secondary" id="previous" type="button">Previous</button>
+      <span id="page-count" role="status"></span>
+      <button class="ccm-btn ccm-btn--secondary" id="next" type="button">Next</button>
+    </nav>
+  </main>
+  <main class="main-content" id="detail" aria-label="Card detail" hidden>
+    <header class="toolbar">
+      <div class="detail-toolbar">
+        <button class="ccm-btn ccm-btn--secondary" id="back" type="button">← Library</button>
+        <span id="detail-mode">Card preview</span>
+        <button class="ccm-btn ccm-btn--secondary" id="edit-card" type="button" hidden>Edit card</button>
+        <button class="ccm-btn ccm-btn--secondary" id="export-png" type="button" hidden>Export PNG</button>
+        <button class="ccm-btn ccm-btn--secondary" id="delete-card" type="button" hidden>Delete card</button>
+      </div>
+    </header>
+    <div class="card-detail-preview-inner" id="detail-scroll">
+      <div class="detail-content">
+        <p class="library-status" id="detail-status" role="status" hidden></p>
+        <article id="card-preview" aria-labelledby="card-title" hidden>
+          <div class="cc-preview-hero">
+            <div id="portrait"></div>
+            <div class="cc-preview-hero-right">
+              <h1 class="cc-preview-h1" id="card-title" tabindex="-1"></h1>
+              <details class="card-info-details" id="card-info-details" open>
+                <summary class="cc-preview-label">Card information</summary>
+                <dl class="cc-preview-meta" id="card-meta"></dl>
+              </details>
+              <div class="book-actions gallery-actions">
+                <button class="ccm-btn ccm-btn--secondary" id="show-gallery" type="button" aria-controls="card-gallery" hidden>Gallery</button>
+              </div>
+            </div>
+          </div>
+          <p class="save-notice" id="save-notice" role="status" hidden></p>
+          <div id="fields"></div>
+          <details class="cc-preview-block" id="private-note-preview" open hidden>
+            <summary class="cc-preview-label">Private notes</summary>
+            <p class="cc-preview-value-surface private-note-text" id="private-note-text"></p>
+          </details>
+          <details class="cc-preview-block" id="card-lorebook" open>
+            <summary class="cc-preview-label">Lorebook</summary>
+            <p id="lorebook-status" role="status"></p>
+            <div class="book-actions">
+              <button class="ccm-btn ccm-btn--secondary" id="open-linked-book" type="button" hidden>Open lorebook</button>
+              <button class="ccm-btn ccm-btn--secondary" id="manage-linked-book" type="button">Change link</button>
+            </div>
+          </details>
+          <details class="cc-preview-block" id="card-gallery" hidden>
+            <summary class="cc-preview-label" id="gallery-title">Gallery</summary>
+            <fieldset class="gallery-tools" id="gallery-tools" aria-label="Gallery images">
+              <button class="ccm-btn ccm-btn--secondary delete-action" id="gallery-remove" type="button" disabled>Remove selected</button>
+              <p id="gallery-status" class="save-notice" role="status" hidden></p>
+              <ul id="gallery-images" class="gallery-images"></ul>
+            </fieldset>
+          </details>
+        </article>
+
+        <form class="card-detail-edit-pane" id="card-editor" aria-labelledby="editor-title" hidden>
+          <h1 class="cc-preview-h1" id="editor-title">Edit card</h1>
+          <p class="editor-hint">Changes update the card in the shared library. Artwork and linked lorebooks stay unchanged.</p>
+          <fieldset class="card-detail-form-body" id="editor-inputs">
+            <section class="card-detail-form-section" aria-labelledby="identity-title">
+              <h2 class="card-detail-section-title" id="identity-title">Identity</h2>
+              <label class="form-group"><span>Name</span><input id="edit-name" class="ccm-input" name="name" type="text"></label>
+              <label class="form-group"><span>Tags (separate with commas)</span><input class="ccm-input" name="tags" type="text"></label>
+              <label class="form-group"><span>Creator</span><input class="ccm-input" name="creator" type="text"></label>
+              <label class="form-group"><span>Card version</span><input class="ccm-input" name="character_version" type="text"></label>
+            </section>
+
+            <section class="card-detail-form-section" aria-labelledby="basic-title">
+              <h2 class="card-detail-section-title" id="basic-title">Basic information</h2>
+              <label class="form-group"><span>Description</span><textarea class="ccm-textarea" name="description" rows="4"></textarea></label>
+              <label class="form-group"><span>Personality</span><textarea class="ccm-textarea" name="personality" rows="2"></textarea></label>
+              <label class="form-group"><span>Scenario</span><textarea class="ccm-textarea" name="scenario" rows="2"></textarea></label>
+              <label class="form-group"><span>Creator notes</span><textarea class="ccm-textarea" name="creator_notes" rows="2"></textarea></label>
+            </section>
+
+            <section class="card-detail-form-section" aria-labelledby="dialogue-title">
+              <h2 class="card-detail-section-title" id="dialogue-title">Dialogue</h2>
+              <label class="form-group"><span>System prompt</span><textarea class="ccm-textarea" name="system_prompt" rows="2"></textarea></label>
+              <label class="form-group"><span>First message</span><textarea class="ccm-textarea" name="first_mes" rows="4"></textarea></label>
+              <div id="alternate-greetings"></div>
+              <button class="ccm-btn ccm-btn--secondary add-greeting" id="add-greeting" type="button">Add alternate greeting</button>
+              <label class="form-group"><span>Example messages</span><textarea class="ccm-textarea" name="mes_example" rows="4"></textarea></label>
+              <label class="form-group"><span>Post-history instructions</span><textarea class="ccm-textarea" name="post_history_instructions" rows="2"></textarea></label>
+            </section>
+
+            <section class="card-detail-form-section" aria-labelledby="notes-title">
+              <h2 class="card-detail-section-title" id="notes-title">Private notes</h2>
+              <p class="editor-hint" id="notes-hint">Ardia and the desktop app can read these notes. They are not part of the card document.</p>
+              <textarea class="ccm-textarea" name="privateNote" aria-labelledby="notes-title" aria-describedby="notes-hint" rows="4"></textarea>
+            </section>
+          </fieldset>
+          <div class="card-detail-footer">
+            <p id="editor-status" role="status"></p>
+            <button class="ccm-btn ccm-btn--secondary" id="cancel-edit" type="button">Cancel</button>
+            <button class="ccm-btn ccm-btn--primary" id="save-card" type="submit">Save changes</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+
+  <dialog class="editor-dialog" id="appearance-dialog" aria-labelledby="appearance-title">
+    <form method="dialog">
+      <h2 id="appearance-title">Appearance</h2>
+      <label class="form-group">
+        <span>Theme</span>
+        <select class="ccm-select" id="appearance-mode" autofocus>
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="ghostty" id="appearance-ghostty" hidden>Ghostty theme</option>
+        </select>
+      </label>
+      <p class="editor-hint">Choose a Ghostty theme file to use its colors.</p>
+      <p id="appearance-status" role="status"></p>
+      <input type="file" id="appearance-file" hidden>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" id="appearance-import" type="button">Import Ghostty theme</button>
+        <button class="ccm-btn ccm-btn--secondary">Done</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="editor-dialog" id="discard-dialog" aria-labelledby="discard-title">
+    <form method="dialog">
+      <h2 id="discard-title">Discard unsaved changes?</h2>
+      <p>The library keeps the saved version.</p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" value="keep" autofocus>Keep editing</button>
+        <button class="ccm-btn ccm-btn--secondary" value="discard">Discard changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="editor-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <form method="dialog">
+      <h2 id="delete-title">Delete card?</h2>
+      <p id="delete-description">This cannot be undone. The original asset and lorebook will remain.</p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" value="cancel" autofocus>Cancel</button>
+        <button class="ccm-btn ccm-btn--secondary delete-action" value="delete">Delete card</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="editor-dialog" id="gallery-remove-dialog" aria-labelledby="gallery-remove-title" aria-describedby="gallery-remove-description">
+    <form method="dialog">
+      <h2 id="gallery-remove-title">Remove selected images?</h2>
+      <p id="gallery-remove-description">This does not delete the stored files. Saving the card again from its source can restore the images.</p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" value="cancel" autofocus>Cancel</button>
+        <button class="ccm-btn ccm-btn--secondary delete-action" value="remove">Remove images</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="editor-dialog gallery-viewer" id="gallery-viewer" aria-labelledby="gallery-viewer-title">
+    <header class="gallery-viewer-bar">
+      <h2 id="gallery-viewer-title" aria-live="polite">Gallery image</h2>
+      <form method="dialog" class="book-actions">
+        <button class="ccm-btn ccm-btn--secondary" id="gallery-zoom" type="button">Actual size</button>
+        <button class="ccm-btn ccm-btn--secondary" autofocus>Close</button>
+      </form>
+    </header>
+    <div class="gallery-viewer-body">
+      <button class="ccm-btn ccm-btn--secondary gallery-nav" id="gallery-prev" type="button" aria-label="Previous image">←</button>
+      <div class="gallery-viewport" id="gallery-viewport" role="region" aria-label="Image viewport" tabindex="0">
+        <img id="gallery-full-image" alt="">
+      </div>
+      <button class="ccm-btn ccm-btn--secondary gallery-nav" id="gallery-next" type="button" aria-label="Next image">→</button>
+    </div>
+  </dialog>
+
+  <main class="book-workspace" id="book-workspace" aria-labelledby="book-workspace-title" hidden>
+    <header class="book-bar toolbar">
+      <button class="ccm-btn ccm-btn--secondary" id="book-back" type="button">← Cards</button>
+      <h1 id="book-workspace-title">Lorebooks</h1>
+      <span>Local library</span>
+    </header>
+    <div class="book-layout">
+      <aside class="book-shelf" aria-label="Lorebook library">
+        <div class="book-heading">
+          <h2>Lorebooks</h2>
+          <div class="book-actions">
+            <button class="ccm-btn ccm-btn--secondary" id="book-import" type="button">Import</button>
+            <button class="ccm-btn ccm-btn--primary" id="book-new" type="button">+ New</button>
+          </div>
+        </div>
+        <label class="book-search"><span class="book-sr-only">Search lorebooks</span><input class="ccm-input" id="book-search" type="search" placeholder="Search lorebooks"></label>
+        <div id="book-list" class="book-list"></div>
+      </aside>
+      <section class="book-pane" aria-label="Selected lorebook">
+        <p class="book-message book-empty" id="book-empty">Select a lorebook to read its entries.</p>
+        <section id="book-selected" hidden>
+          <header class="book-head">
+            <div>
+              <div class="book-actions">
+                <h2 id="book-title">Lorebook</h2>
+                <span class="book-badge" id="book-version"></span>
+              </div>
+              <p class="book-muted" id="book-entry-count"></p>
+              <p class="book-origin" id="book-origin" hidden>
+                <span id="book-origin-label"></span>
+                <button id="book-origin-card" class="book-origin-card" type="button" hidden></button>
+              </p>
+            </div>
+            <details id="book-history" class="book-history" hidden>
+              <summary class="ccm-btn ccm-btn--secondary">Revision history</summary>
+              <div class="book-history-menu">
+                <p class="book-muted">Select a revision to read it.</p>
+                <div id="book-history-list" class="book-list"></div>
+                <button class="ccm-btn ccm-btn--secondary" id="book-history-more" type="button">Show older revisions</button>
+              </div>
+            </details>
+          </header>
+          <div class="book-banner" id="book-historical" hidden>
+            <span>This revision is read-only.</span>
+            <button class="ccm-btn ccm-btn--secondary" id="book-use-draft" type="button">Use as draft</button>
+          </div>
+          <div class="book-document">
+            <aside class="book-entries" aria-label="Lorebook entries">
+              <div class="book-heading">
+                <h3>Entries</h3>
+                <button class="ccm-btn ccm-btn--secondary" id="book-add-entry" type="button">+ Entry</button>
+              </div>
+              <label class="book-search"><span class="book-sr-only">Search entries</span><input class="ccm-input" id="book-entry-search" type="search" placeholder="Search entries or keywords"></label>
+              <div id="book-entries" class="book-list"></div>
+            </aside>
+            <section class="book-editor" aria-label="Lorebook editor">
+              <label class="form-group" id="book-name-field"><span>Lorebook title</span><input class="ccm-input" id="book-name" type="text"></label>
+              <p id="book-no-entry" class="book-muted"></p>
+              <fieldset id="book-entry-editor" hidden>
+                <div class="book-heading">
+                  <h3>Entry</h3>
+                  <label class="book-enabled"><input id="book-entry-enabled" type="checkbox"> Enabled</label>
+                </div>
+                <label class="form-group"><span>Entry name</span><input class="ccm-input" id="book-entry-name" type="text"></label>
+                <label class="form-group">
+                  <span>Trigger keywords</span>
+                  <textarea class="ccm-textarea" id="book-entry-keys" rows="2" aria-describedby="book-key-hint"></textarea>
+                </label>
+                <p class="book-muted" id="book-key-hint">Use one keyword per line.</p>
+                <label class="form-group"><span>Content</span><textarea class="ccm-textarea" id="book-entry-content" rows="7"></textarea></label>
+              </fieldset>
+              <details id="book-advanced" class="book-advanced">
+                <summary>Advanced · Lorebook JSON</summary>
+                <label class="form-group"><span>Raw lorebook JSON</span><textarea class="ccm-textarea" id="book-json" rows="10" spellcheck="false"></textarea></label>
+                <p class="book-muted">The entry form reads JSON changes after you close this section.</p>
+              </details>
+              <footer id="book-save-bar" class="book-save-bar">
+                <div class="book-actions">
+                  <span id="book-draft-status" class="book-muted">No unsaved changes</span>
+                  <button class="ccm-btn ccm-btn--secondary" id="book-discard" type="button" disabled>Discard</button>
+                  <button class="ccm-btn ccm-btn--primary" id="book-save" type="button" disabled>Save new revision</button>
+                </div>
+                <p class="book-muted" id="book-save-hint">Cards that follow latest use the new revision. Pinned cards keep their revision.</p>
+              </footer>
+            </section>
+          </div>
+        </section>
+        <p id="book-status" class="book-message" role="status" hidden></p>
+      </section>
+    </div>
+  </main>
+
+  <dialog class="editor-dialog" id="book-link-dialog" aria-labelledby="book-link-title">
+    <h2 id="book-link-title">Change lorebook link</h2>
+    <p id="book-link-current"></p>
+    <fieldset id="book-link-controls">
+      <label class="form-group"><span>Search lorebooks</span><input type="search" class="ccm-input" id="book-link-search"></label>
+      <label class="form-group"><span>Lorebook</span><select class="ccm-select" id="book-link-choice"></select></label>
+      <label class="form-group"><span>Link mode</span>
+        <select class="ccm-select" id="book-link-mode">
+          <option value="pin">Pin a revision</option>
+          <option value="follow">Follow latest</option>
+        </select>
+      </label>
+      <label class="form-group" id="book-link-revision-group"><span>Revision</span><select class="ccm-select" id="book-link-revision"></select></label>
+      <button class="ccm-btn ccm-btn--secondary" id="book-link-more" type="button" hidden>Show older revisions</button>
+      <p class="book-muted" id="book-link-hint"></p>
+    </fieldset>
+    <p id="book-link-status" role="status"></p>
+    <div class="editor-dialog-actions">
+      <button class="ccm-btn ccm-btn--secondary" id="book-link-detach" type="button">Detach</button>
+      <button class="ccm-btn ccm-btn--secondary" id="book-link-cancel" type="button">Cancel</button>
+      <button class="ccm-btn ccm-btn--primary" id="book-link-save" type="button">Save link</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="appearance.js"></script>
+  <script type="module" src="manager.js"></script>
+</body>
+</html>
