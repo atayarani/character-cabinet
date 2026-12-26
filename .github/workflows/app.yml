@@ -27,7 +27,7 @@ jobs:
         run: |
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then export CABINET_VERSION="${GITHUB_REF_NAME#app-v}"; fi
           make ci
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: character-cabinet-macos
           path: dist/Character-Cabinet-*.dmg

@@ -1,2 +1,9 @@
+[settings]
+experimental = true          # enables [deps]
+
 [tools]
 go = "1.27.5"
+node = "v26.15.0"
+
+[deps.npm]
+auto = true                  # mise installs/upgrades project deps for you
