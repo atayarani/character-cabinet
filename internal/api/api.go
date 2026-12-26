@@ -26,7 +26,7 @@ func New(db *store.Store, host, origin, token string) http.Handler {
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1}, nil)
+		reply(w, http.StatusOK, map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1}, nil)
 	})
 	mux.HandleFunc("PUT /v1/migration/ardia/cards/{id}", s.copyArdiaCard)
 	mux.HandleFunc("GET /v1/migration/ardia/cards/{id}", s.getArdiaReceipt)

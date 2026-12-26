@@ -8,10 +8,13 @@ export BACKUP
 
 desktop_app := /Applications/Character Cabinet.app
 
-.PHONY: help start restart stop install logs backup restore update-desktop
+.PHONY: help ci check build start restart stop install logs backup restore update-desktop
 help:
 	@printf '%s\n' 'Usage: make <target>' '' 'Targets:' \
 		'  help                            Show this help.' \
+		'  ci                              Run all checks, then build the macOS disk image.' \
+		'  check                           Run the Go, web, and desktop updater checks.' \
+		'  build                           Build a signed app and companion in a DMG under dist/.' \
 		'  update-desktop                  Rebuild and replace the desktop app in /Applications. Quit the app first.' \
 		'  install                         Install and start the companion LaunchAgent.' \
 		'  start                           Start the companion.' \
@@ -20,6 +23,21 @@ help:
 		'  logs [LOG_ARGS="-n 200 -F"]      Show the companion log.' \
 		'  backup                          Back up the library.' \
 		'  restore BACKUP=/path/to/backup  Restore the library. Stop the companion first.'
+
+ci check build: export GOWORK := off
+
+ci: check
+	$(MAKE) build
+
+check:
+	go mod verify
+	go vet -tags desktop ./...
+	go test -race -tags desktop ./...
+	node --test cmd/cabinet-desktop/*.test.cjs
+	sh cmd/cabinet-desktop/update-desktop.test.sh
+
+build:
+	bash scripts/build-dmg.sh
 
 start:
 	launchctl bootstrap "$(domain)" "$(plist)"
@@ -52,25 +70,15 @@ update-desktop:
 	trap 'rm -rf "$$stage"' EXIT; \
 	bundle="$$stage/$$(basename "$$app")"; \
 	ditto "$$previous" "$$bundle"; \
-	min_version=27.0; \
-	min_flag="-mmacosx-version-min=$$min_version"; \
-	CGO_CFLAGS="-O2 -g $$min_flag" CGO_CXXFLAGS="-O2 -g $$min_flag" CGO_LDFLAGS="-O2 -g $$min_flag" \
-		mise exec -- go build -tags desktop -ldflags="-extldflags=$$min_flag" -o "$$bundle/Contents/MacOS/cabinet-desktop" ./cmd/cabinet-desktop; \
+	mise exec -- sh scripts/build-desktop.sh "$$stage/build"; \
+	mv -f "$$stage/build/cabinet-desktop" "$$bundle/Contents/MacOS/"; \
 	rm -f "$$bundle/Contents/MacOS/ccm-desktop"; \
-	iconset="$$stage/CharacterCabinet.iconset"; \
-	mkdir "$$iconset"; \
-	sips -s format png cmd/cabinet-desktop/web/card-mark.svg --out "$$stage/icon.png" >/dev/null; \
-	for size in 16 32 128 256 512; do \
-		sips -z "$$size" "$$size" "$$stage/icon.png" --out "$$iconset/icon_$${size}x$$size.png" >/dev/null; \
-		sips -z "$$((size * 2))" "$$((size * 2))" "$$stage/icon.png" --out "$$iconset/icon_$${size}x$$size@2x.png" >/dev/null; \
-	done; \
-	rm -f "$$bundle/Contents/Resources/AppIcon.icns"; \
-	iconutil -c icns "$$iconset" -o "$$bundle/Contents/Resources/AppIcon.icns"; \
+	mv -f "$$stage/build/AppIcon.icns" "$$bundle/Contents/Resources/"; \
 	plutil -replace CFBundleExecutable -string cabinet-desktop "$$bundle/Contents/Info.plist"; \
 	plutil -replace CFBundleIconFile -string AppIcon "$$bundle/Contents/Info.plist"; \
 	plutil -replace CFBundleDisplayName -string 'Character Cabinet' "$$bundle/Contents/Info.plist"; \
 	plutil -replace CFBundleName -string 'Character Cabinet' "$$bundle/Contents/Info.plist"; \
-	plutil -replace LSMinimumSystemVersion -string "$$min_version" "$$bundle/Contents/Info.plist"; \
+	plutil -replace LSMinimumSystemVersion -string 27.0 "$$bundle/Contents/Info.plist"; \
 	codesign --force --sign - "$$bundle"; \
 	codesign --verify --strict "$$bundle"; \
 	if pgrep -x -u "$$(id -u)" 'ccm-desktop|cabinet-desktop' >/dev/null; then \

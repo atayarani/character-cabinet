@@ -32,6 +32,38 @@ For browser requests from the same-ID Ardia fork, also pass `-origin chrome-exte
 
 The companion logs authenticated site-import requests to standard error. Each line shows `POST /v1/site-imports`, the client type, and `saved`, `duplicate`, or `rejected`. This log does not include tokens, URLs, card names, or request contents.
 
+## CI and macOS builds
+
+Run `make ci` from the repository root for the same checks and build as [GitHub Actions](.github/workflows/app.yml). Use macOS with Xcode Command Line Tools, Go 1.26 or later, and Node.js 24 or later. The desktop app requires macOS 27.0 or later.
+
+| Command | Result |
+|---|---|
+| `make check` | Verify Go modules, run `go vet` and race tests with the desktop tag, run Node tests, and test the updater on a temporary app. |
+| `make build` | Build the desktop app and companion for this Mac. Sign both with ad hoc signatures. Verify the signatures and the DMG. |
+| `make ci` | Run `make check` before `make build`. A failed check stops the build. |
+
+The build writes `dist/Character-Cabinet-0.0.0-macos-<arch>.dmg` by default. Use `CABINET_VERSION=0.1.0 make ci` for a versioned build. A successful build replaces the DMG for the same version and architecture.
+
+Neither the checks nor the build need an installed app, a running companion, or a live library. The build does not install software or restart services.
+
+### GitHub Actions
+
+The **App** workflow runs on pull requests, pushes to `main`, and pushes of `app-v*` tags. For example, `app-v0.1.0` sets the version to `0.1.0`. To start a manual build, select **Actions → App → Run workflow**.
+
+Download the **character-cabinet-macos** artifact from a successful run. The workflow does not publish a GitHub Release. Apple has not notarized the app.
+
+### Companion in the DMG
+
+The DMG contains `Character Cabinet.app` and an Applications shortcut. The app includes `Contents/Helpers/ccm-companion` and third-party license files. The desktop does not start the companion or install a LaunchAgent.
+
+If a compatible companion already runs, use it. Do not start a second companion. Before you use a new companion with an existing library, [back up the library](#macos-companion-operations).
+
+For a new installation without a companion, copy the app to Applications. Start the bundled companion in Terminal before you open the app:
+
+```sh
+"/Applications/Character Cabinet.app/Contents/Helpers/ccm-companion"
+```
+
 ## macOS companion operations
 
 Run the commands in this section from the app source folder. Use `make -C /path/to/character-cabinet <target>` from another folder. The [Makefile](Makefile) uses the existing paths and the `local.ccm-companion` LaunchAgent.
@@ -209,7 +241,7 @@ JSON requests use `Content-Type: application/json`. Asset upload and retrieval a
 | `GET /v1/assets/{sha}` | Returns the exact original bytes. |
 | `POST /v1/imports` | `{kind, asset, source?, card_id?, metadata?, document?}`. New card imports can save private card metadata. A new PNG/APNG card import can supply a working document without changing the asset or its embedded lore. `asset` is the uploaded SHA-256. Kinds: `card` (PNG/APNG or JSON), `lorebook` (standalone JSON), `image` (PNG/APNG, no card created). Supply a source object such as `{site, remote_id, url, filename}` where known. |
 | `POST /v1/site-covers` | Accepts a separate cover as binary. Returns a PNG asset hash. PNG and APNG inputs pass through unchanged. JPEG, GIF, and WebP inputs convert to PNG. |
-| `POST /v1/site-imports` | Accepts `{source:{site,url,remote_id?}, asset?, document?, site_data?, cover_asset?, source_file_name?, gallery_assets?}`. Supply the original asset hash, or the parsed card document and an optional cover hash. An image asset can also have a working document. Supply `site_data` instead of `document` for JannyAI, Wyvern, or Character Tavern API responses. Character Tavern data can fill missing tags or greetings in an original image. Returns `{card_id,card_name,duplicate}`. A duplicate returns 200 and the existing card ID without recording another import. A site import can add up to 240 uploaded gallery assets to a new or existing card. A new card returns 201. |
+| `POST /v1/site-imports` | Accepts `{source:{site,url,remote_id?}, asset?, document?, site_data?, cover_asset?, source_file_name?, gallery_assets?}`. Supply the original asset hash, or the parsed card document and an optional cover hash. An image asset can also have a working document. Supply `site_data` instead of `document` for JannyAI, Wyvern, Character Tavern, Chub, or CharacterHub API responses. Character Tavern data can fill missing tags or greetings in an original image. With `chub_site_data: 1` in `GET /v1/health`, Chub and CharacterHub data (`{definition, topics?}`) can fill blank text fields, tags, or greetings. Returns `{card_id,card_name,duplicate}`. A duplicate returns 200 and the existing card ID without recording another import. A site import can add up to 240 uploaded gallery assets to a new or existing card. A new card returns 201. |
 | `GET /v1/imports`, `GET /v1/imports/{id}` | List import history (optional `?card_id=…`) or read one import and its image attachments. |
 | `POST /v1/imports/{id}/lorebooks` | Attach a lorebook to one PNG/APNG import with `{id, pinned_revision?}`. Omitting the revision snapshots the latest at attach time. |
 | `POST /v1/cards` | Create a working card with `{document, cover_asset?, metadata?}`. The metadata object can hold private app fields and is not part of the card document. |

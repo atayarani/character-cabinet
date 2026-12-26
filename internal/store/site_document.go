@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -22,6 +23,18 @@ func mapSiteDocument(site string, raw json.RawMessage) (json.RawMessage, error) 
 	}
 	var aliases map[string]string
 	switch site {
+	case "chub", "characterhub":
+		fields["tags"] = siteTags(data["topics"])
+		data, _ = data["definition"].(map[string]any)
+		if data == nil {
+			return nil, fmt.Errorf("%w: expected a Chub definition", ErrInvalid)
+		}
+		fields["alternate_greetings"] = siteStrings(data["alternate_greetings"])
+		aliases = map[string]string{
+			"name": "name", "description": "description", "personality": "personality", "scenario": "scenario",
+			"first_mes": "first_message", "mes_example": "example_dialogs", "creator_notes": "creator_notes",
+			"system_prompt": "system_prompt", "post_history_instructions": "post_history_instructions",
+		}
 	case "character_tavern":
 		fields["alternate_greetings"] = siteStrings(data["alternate_greetings"])
 		data, _ = data["card"].(map[string]any)
@@ -172,15 +185,15 @@ func wyvernBook(value any) any {
 	return map[string]any{"entries": result}
 }
 
-// The original document wins, except where the metadata lacks tags or greetings.
-func sitePNGDocument(original, fallback json.RawMessage) (json.RawMessage, error) {
+// Preserve PNG metadata and use site data only for missing fields.
+func sitePNGDocument(site string, original, fallback json.RawMessage) (json.RawMessage, error) {
 	if original == nil {
 		hints, _, err := cardFields(fallback)
 		if err != nil {
 			return nil, err
 		}
 		if text(hints["name"]) == "" && text(hints["description"]) == "" {
-			return nil, fmt.Errorf("%w: expected a Character Tavern name or description", ErrInvalid)
+			return nil, fmt.Errorf("%w: expected a site character name or description", ErrInvalid)
 		}
 		return fallback, nil
 	}
@@ -196,10 +209,24 @@ func sitePNGDocument(original, fallback json.RawMessage) (json.RawMessage, error
 		return nil, err
 	}
 	changed := false
+	chub := site == "chub" || site == "characterhub"
+	if chub {
+		for key, legacy := range map[string]string{
+			"name": "char_name", "description": "char_persona", "personality": "", "scenario": "world_scenario",
+			"first_mes": "char_greeting", "mes_example": "example_dialogue", "creator_notes": "",
+			"system_prompt": "", "post_history_instructions": "",
+		} {
+			if text(hints[key]) != "" && text(fields[key]) == "" && (legacy == "" || text(fields[legacy]) == "") {
+				fields[key] = hints[key]
+				changed = true
+			}
+		}
+	}
 	for _, key := range []string{"tags", "alternate_greetings"} {
 		var current, extra []json.RawMessage
 		if json.Unmarshal(hints[key], &extra) == nil && len(extra) != 0 {
-			if json.Unmarshal(fields[key], &current) == nil && len(current) != 0 {
+			_ = json.Unmarshal(fields[key], &current)
+			if len(current) != 0 && (!chub || slices.ContainsFunc(current, func(value json.RawMessage) bool { return text(value) != "" })) {
 				continue
 			}
 			fields[key] = hints[key]

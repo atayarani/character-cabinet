@@ -91,7 +91,7 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 	switch request.Kind {
 	case "card":
 		if request.siteFallback != nil {
-			request.Document, err = sitePNGDocument(doc, request.siteFallback)
+			request.Document, err = sitePNGDocument(site.Site, doc, request.siteFallback)
 			if err != nil {
 				return Import{}, err
 			}

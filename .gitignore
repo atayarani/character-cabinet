@@ -8,6 +8,7 @@ backup-*/
 /backups/
 
 # Local builds and macOS metadata
+/dist/
 /ccm-companion
 /ccm-desktop
 /cabinet-desktop

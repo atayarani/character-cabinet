@@ -49,7 +49,8 @@ func (s *Store) ImportSiteCard(ctx context.Context, in SiteImport) (SiteImportRe
 	}
 	var fallback json.RawMessage
 	if in.SiteData != nil {
-		if in.Document != nil || (in.Asset != "" && in.Source.Site != "character_tavern") {
+		canMerge := in.Source.Site == "character_tavern" || in.Source.Site == "chub" || in.Source.Site == "characterhub"
+		if in.Document != nil || (in.Asset != "" && !canMerge) {
 			return SiteImportResult{}, fmt.Errorf("%w: site data conflicts with the card document", ErrInvalid)
 		}
 		fallback, err = mapSiteDocument(in.Source.Site, in.SiteData)
@@ -59,7 +60,7 @@ func (s *Store) ImportSiteCard(ctx context.Context, in SiteImport) (SiteImportRe
 		if in.Asset == "" {
 			in.Document = fallback
 			if in.Source.Site == "character_tavern" {
-				if _, err := sitePNGDocument(nil, fallback); err != nil {
+				if _, err := sitePNGDocument(in.Source.Site, nil, fallback); err != nil {
 					return SiteImportResult{}, err
 				}
 			}

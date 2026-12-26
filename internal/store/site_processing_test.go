@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"image"
@@ -121,6 +122,56 @@ func TestGalleryRemovalAndResave(t *testing.T) {
 		if got.CardID == edited.ID && gotCard.EditVersion != edited.EditVersion {
 			t.Fatal("gallery resync overwrote the local card edit")
 		}
+	}
+}
+
+func TestChubPNGWithBlankFields(t *testing.T) {
+	ctx := t.Context()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var image, original bytes.Buffer
+	if err := WriteDefaultCover(&image); err != nil {
+		t.Fatal(err)
+	}
+	art := image.Bytes()
+	original.Write(art[:len(art)-12]) // Insert the character metadata before IEND.
+	doc := `{"spec":"chara_card_v2","spec_version":"2.0","data":{
+		"name":"PNG title","description":"  ","first_mes":" ","scenario":"PNG scenario",
+		"alternate_greetings":[" "],"extensions":{"keep":true}
+	}}`
+	pngChunk(&original, "tEXt", append([]byte("chara\x00"), base64.StdEncoding.EncodeToString([]byte(doc))...))
+	original.Write(art[len(art)-12:])
+	asset, err := s.PutAsset(ctx, "image/png", &original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := SiteImport{
+		Source: SiteSource{Site: "chub", URL: "https://chub.ai/characters/example/guide"},
+		Asset:  asset.SHA256,
+		SiteData: json.RawMessage(`{"topics":["Demo"],"definition":{"name":"API title",
+			"description":"API description","personality":"API personality","first_message":"API greeting",
+			"scenario":"API scenario","system_prompt":"API prompt","alternate_greetings":["Next greeting"]}}`),
+	}
+	saved, err := s.ImportSiteCard(ctx, request)
+	if err != nil || saved.Duplicate {
+		t.Fatalf("save Chub card: %+v, %v", saved, err)
+	}
+	row, err := s.GetCard(ctx, saved.CardID)
+	if err != nil || row.CoverAsset == nil || *row.CoverAsset != asset.SHA256 {
+		t.Fatalf("original PNG must supply the cover: %+v, %v", row, err)
+	}
+	for _, field := range []string{`"name":"PNG title"`, `"description":"API description"`, `"personality":"API personality"`,
+		`"first_mes":"API greeting"`, `"scenario":"PNG scenario"`, `"system_prompt":"API prompt"`,
+		`"alternate_greetings":["Next greeting"]`, `"keep":true`} {
+		if !bytes.Contains(row.Document, []byte(field)) {
+			t.Fatalf("missing %s from %s", field, row.Document)
+		}
+	}
+	if retry, err := s.ImportSiteCard(ctx, request); err != nil || !retry.Duplicate || retry.CardID != saved.CardID {
+		t.Fatalf("expected the same card: %+v, %v", retry, err)
 	}
 }
 
