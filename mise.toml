@@ -1,9 +1,8 @@
-[settings]
-experimental = true          # enables [deps]
-
 [tools]
-go = "1.27.5"
-node = "v26.15.0"
+go = "1"
+node = "v26"
+"npm:actions-up" = "2"
 
-[deps.npm]
-auto = true                  # mise installs/upgrades project deps for you
+[settings]
+minimum_release_age = "7d"
+lockfile = true
