@@ -1,62 +1,19 @@
+// Desktop Kit d74cd553a5f8b7452e52110d5d96bfc060a5975e · web/appearance/ghostty.mjs
+import { colorScheme, parseGhosttyTheme as parse, restoreGhosttyColors } from './ghostty.mjs';
+
 const preferenceKey = 'ccm-appearance';
 const modes = ['system', 'light', 'dark', 'ghostty'];
 const colorKeys = ['background', 'foreground', 'accent', 'accent-text', 'selection-bg', 'selection-fg', 'danger', 'success', 'warning'];
-const hex = value => typeof value === 'string' && /^#?[0-9a-f]{6}$/i.test(value) ? '#' + value.replace(/^#/, '').toLowerCase() : null;
-
-function luminance(color) {
-  return [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
-    const value = Number.parseInt(color.slice(1 + i * 2, 3 + i * 2), 16) / 255;
-    return sum + weight * (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
-  }, 0);
-}
-
-function contrast(first, second) {
-  const a = luminance(first) + 0.05;
-  const b = luminance(second) + 0.05;
-  return Math.max(a, b) / Math.min(a, b);
-}
 
 export function parseGhosttyTheme(text) {
-  const options = new Map();
-  const palette = new Map();
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*([a-z][a-z-]*)\s*=\s*(.*?)\s*$/i.exec(line);
-    if (!match) continue;
-    const [, key, value] = match;
-    if (key === 'palette') {
-      const entry = /^(\d+|0[xob][0-9a-f]+)\s*=\s*(.*)$/i.exec(value);
-      const color = hex(entry?.[2]);
-      if (color) palette.set(Number(entry[1]), color);
-    } else {
-      options.set(key, value);
-    }
-  }
-  const background = hex(options.get('background'));
-  const foreground = hex(options.get('foreground'));
-  if (!background || !foreground) throw new Error('Use a Ghostty theme with hexadecimal background and foreground colors.');
-  const dark = luminance(background) < 0.179;
-  const readable = (...colors) => colors.find(color => color && contrast(color, background) >= 4.5) ?? (dark ? '#ffffff' : '#000000');
-  const accent = readable(hex(options.get('cursor-color')), palette.get(4), palette.get(12), palette.get(6), foreground);
-  const selection = (key, fallback) => {
-    const value = options.get(key);
-    if (value === 'cell-foreground') return foreground;
-    if (value === 'cell-background') return background;
-    return hex(value) ?? fallback;
-  };
-  return {
-    background,
-    foreground,
-    accent,
-    'accent-text': luminance(accent) < 0.179 ? '#ffffff' : '#000000',
-    'selection-bg': selection('selection-background', foreground),
-    'selection-fg': selection('selection-foreground', background),
-    danger: readable(palette.get(1), palette.get(9), dark ? '#f87171' : '#b91c1c', foreground),
-    success: readable(palette.get(2), palette.get(10), dark ? '#4ade80' : '#166534', foreground),
-    warning: readable(palette.get(3), palette.get(11), dark ? '#fbbf24' : '#92400e', foreground),
-  };
+  return parse(text, {
+    dark: { danger: '#f87171', success: '#4ade80', warning: '#fbbf24' },
+    light: { danger: '#b91c1c', success: '#166534', warning: '#92400e' },
+  });
 }
 
-function setupAppearance() {
+export function setupAppearance(window) {
+  const { document } = window;
   const get = id => document.getElementById(id);
   const root = document.documentElement;
   const dialog = get('appearance-dialog');
@@ -68,19 +25,20 @@ function setupAppearance() {
   let mode = 'system';
   let theme;
   try {
-    const saved = JSON.parse(localStorage.getItem(preferenceKey));
-    if (typeof saved?.theme?.name === 'string' && colorKeys.every(key => hex(saved.theme.colors?.[key]))) theme = saved.theme;
+    const saved = JSON.parse(window.localStorage.getItem(preferenceKey));
+    const colors = restoreGhosttyColors(saved?.theme?.colors, colorKeys);
+    if (colors && typeof saved.theme.name === 'string') theme = { name: saved.theme.name, colors };
     if (modes.includes(saved?.mode) && (saved.mode !== 'ghostty' || theme)) mode = saved.mode;
   } catch { /* Keep the system theme if the preference is unavailable. */ }
 
   function apply() {
     const useGhostty = mode === 'ghostty';
     for (const key of colorKeys) {
-      if (useGhostty) root.style.setProperty('--ghostty-' + key, hex(theme.colors[key]));
+      if (useGhostty) root.style.setProperty('--ghostty-' + key, theme.colors[key]);
       else root.style.removeProperty('--ghostty-' + key);
     }
     root.toggleAttribute('data-ghostty', useGhostty);
-    root.dataset.theme = useGhostty ? (luminance(hex(theme.colors.background)) < 0.179 ? 'dark' : 'light') : mode;
+    root.dataset.theme = useGhostty ? colorScheme(theme.colors.background) : mode;
     custom.hidden = custom.disabled = !theme;
     custom.textContent = theme?.name ?? 'Ghostty theme';
     select.value = mode;
@@ -90,7 +48,7 @@ function setupAppearance() {
     apply();
     status.textContent = '';
     try {
-      localStorage.setItem(preferenceKey, JSON.stringify({ mode, theme }));
+      window.localStorage.setItem(preferenceKey, JSON.stringify({ mode, theme }));
     } catch {
       status.textContent = 'The theme is active, but the app could not save your preference.';
     }
@@ -123,4 +81,4 @@ function setupAppearance() {
   apply();
 }
 
-if (typeof document !== 'undefined') setupAppearance();
+if (typeof window !== 'undefined') setupAppearance(window);

@@ -1,9 +1,7 @@
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
 const test = require('node:test');
-const vm = require('node:vm');
+const { setupAppearance } = require('./web/appearance.js');
 
-const source = readFileSync(`${__dirname}/web/appearance.js`, 'utf8').replace('export function', 'function');
 const fixture = `# Ghostty theme
 background = 1A1B26
 foreground = #c0caf5
@@ -28,7 +26,7 @@ test('a Ghostty palette applies, persists, and survives an invalid import', asyn
       style: { setProperty: colors.set.bind(colors), removeProperty: colors.delete.bind(colors) },
       toggleAttribute(key, value) { this[key] = value; },
     };
-    vm.runInNewContext(source, {
+    setupAppearance({
       document: { documentElement: root, getElementById: get },
       localStorage: { getItem: preferences.get.bind(preferences), setItem: preferences.set.bind(preferences) },
     });
@@ -43,6 +41,7 @@ test('a Ghostty palette applies, persists, and survives an invalid import', asyn
   assert.equal(first.root.dataset.theme, 'dark');
   assert.equal(first.colors.get('--ghostty-background'), '#1a1b26');
   assert.equal(first.colors.get('--ghostty-accent'), '#7aa2f7');
+  assert.equal(first.colors.get('--ghostty-warning'), '#fbbf24');
   assert.equal(first.colors.get('--ghostty-selection-fg'), '#c0caf5');
   assert.ok(![...preferences.values()][0].includes('/ignored'));
 
@@ -51,7 +50,11 @@ test('a Ghostty palette applies, persists, and survives an invalid import', asyn
   assert.match(first.get('appearance-status').textContent, /hexadecimal/);
   assert.equal(first.colors.get('--ghostty-background'), '#1a1b26');
 
+  const saved = JSON.parse(preferences.get('ccm-appearance'));
+  saved.theme.colors.foreground = '#222222';
+  preferences.set('ccm-appearance', JSON.stringify(saved));
   const reopened = load();
+  assert.equal(reopened.colors.get('--ghostty-foreground'), '#ffffff');
   assert.equal(reopened.get('appearance-mode').value, 'ghostty');
   assert.equal(reopened.get('appearance-ghostty').textContent, 'Theme Without Extension');
   assert.equal(reopened.colors.get('--ghostty-selection-bg'), '#33467c');
