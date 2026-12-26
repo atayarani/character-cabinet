@@ -3,6 +3,7 @@ module github.com/atayarani/character-cabinet
 go 1.26.0
 
 require (
+	github.com/atayarani/desktop-kit v0.1.1
 	golang.org/x/image v0.45.0
 	golang.org/x/net v0.60.0
 	modernc.org/sqlite v1.64.0

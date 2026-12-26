@@ -31,7 +31,7 @@ Approval for source work does not authorize a service restart, a restore, or cha
 
 ## Shared API and Ardia
 
-The [companion entry](cmd/ccm-companion/main.go#L64) binds numeric IPv4 loopback. The [API router](internal/api/api.go#L25) owns authentication, origin checks, library identity, and capability reporting. The [Go client](internal/libraryclient/client.go#L61) pins library identity and does not open SQLite.
+The [companion entry](cmd/ccm-companion/main.go#L64) binds numeric IPv4 loopback. The [API router](internal/api/api.go#L25) owns authentication, origin checks, library identity, and capability reporting. The [Go client](internal/libraryclient/client.go#L57) pins library identity and does not open SQLite.
 
 - For an Ardia change, start with the [2.0.3.13 source candidate notes](../character-card-manager-compat/README.md#companion-site-processing--20313-source-candidate), not the historical copy workflow. A source candidate is not proof of installation.
 - The candidate's [companion client](../character-card-manager-compat/ardia-botbooru-same-id-2.0.3.13/src/companion-client.js) and [paired library adapter](../character-card-manager-compat/ardia-botbooru-same-id-2.0.3.13/src/companion-library.js) use the API. The [extension worker](../character-card-manager-compat/ardia-botbooru-same-id-2.0.3.13/background.js) handles site saves and the drop transfer.

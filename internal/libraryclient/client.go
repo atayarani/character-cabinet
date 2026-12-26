@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/atayarani/character-cabinet/internal/store"
+	kitclient "github.com/atayarani/desktop-kit/client"
 )
 
 const libraryHeader = "X-CCM-Library-ID"
@@ -29,15 +29,11 @@ var (
 	libraryIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 	itemIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 	assetIDPattern   = regexp.MustCompile(`^[a-f0-9]{64}$`)
-	localHTTP        = &http.Client{
-		Transport: &http.Transport{
-			DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext,
-			// A nil Proxy keeps the token off system and environment proxies.
-			IdleConnTimeout: 90 * time.Second,
-		},
-		Timeout:       2 * time.Minute,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	localHTTP        = kitclient.NewLocal(kitclient.Timeouts{
+		Request:  2 * time.Minute,
+		Dial:     3 * time.Second,
+		IdleConn: 90 * time.Second,
+	})
 )
 
 type Client struct {
