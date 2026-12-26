@@ -7,15 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/atayarani/character-cabinet/internal/store"
+	"github.com/atayarani/desktop-kit/companion"
 )
 
 const databaseName = "library.sqlite3"
@@ -36,7 +35,7 @@ func libraryFiles(override string, port int, args []string) error {
 		if port < 1 || port > 65535 {
 			return errors.New("restore requires the companion's configured port")
 		}
-		listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		listener, err := companion.ListenLoopback(port)
 		if err != nil {
 			return fmt.Errorf("stop the companion before restoring: %w", err)
 		}

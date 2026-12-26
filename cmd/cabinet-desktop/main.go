@@ -8,7 +8,6 @@ import (
 	"embed"
 	"errors"
 	"flag"
-	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/atayarani/character-cabinet/internal/desktop"
 	"github.com/atayarani/character-cabinet/internal/libraryclient"
+	"github.com/atayarani/desktop-kit/companion"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -46,20 +46,8 @@ func readToken(config string) (string, error) {
 		}
 		config = filepath.Join(base, "character-card-manager")
 	}
-	file, err := os.Open(filepath.Join(config, "pairing-token"))
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 128 {
-		return "", errors.New("pairing-token must be a private regular file")
-	}
-	token, err := io.ReadAll(io.LimitReader(file, 129))
-	return string(token), err
+	data, err := companion.ReadPrivateFile(filepath.Join(config, "pairing-token"), 128)
+	return string(data), err
 }
 
 func run(port int, config, expectedID string) error {

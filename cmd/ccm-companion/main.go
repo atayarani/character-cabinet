@@ -9,19 +9,17 @@ import (
 	"flag"
 	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/atayarani/character-cabinet/internal/api"
 	"github.com/atayarani/character-cabinet/internal/store"
+	"github.com/atayarani/desktop-kit/companion"
 )
 
 func main() {
@@ -70,13 +68,10 @@ func run(dataOverride, configOverride string, port int, origin string) error {
 	if err != nil {
 		return err
 	}
-	if origin != "" && !regexp.MustCompile(`^chrome-extension://[a-p]{32}$`).MatchString(origin) {
+	if origin != "" && !companion.ValidExtensionOrigin(origin) {
 		return errors.New("-origin must be an exact chrome-extension:// origin with no trailing slash")
 	}
-	if port < 0 || port > 65535 {
-		return errors.New("invalid port")
-	}
-	listener, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	listener, err := companion.ListenLoopback(port)
 	if err != nil {
 		return err
 	}
@@ -122,15 +117,8 @@ func run(dataOverride, configOverride string, port int, origin string) error {
 }
 
 func pairingToken(path string) (string, error) {
-	info, err := os.Lstat(path)
+	data, err := companion.ReadPrivateFile(path, 128)
 	if err == nil {
-		if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 128 {
-			return "", errors.New("pairing-token must be a private regular file")
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return "", err
-		}
 		token := strings.TrimSpace(string(data))
 		if decoded, err := base64.RawURLEncoding.DecodeString(token); err != nil || len(decoded) != 32 {
 			return "", errors.New("invalid existing pairing-token file")
