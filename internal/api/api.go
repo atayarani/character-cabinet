@@ -26,7 +26,7 @@ func New(db *store.Store, host, origin, token string) http.Handler {
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1}, nil)
+		reply(w, http.StatusOK, map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1}, nil)
 	})
 	mux.HandleFunc("PUT /v1/migration/ardia/cards/{id}", s.copyArdiaCard)
 	mux.HandleFunc("GET /v1/migration/ardia/cards/{id}", s.getArdiaReceipt)
@@ -47,6 +47,8 @@ func New(db *store.Store, host, origin, token string) http.Handler {
 	mux.HandleFunc("GET /v1/imports", s.listImports)
 	mux.HandleFunc("POST /v1/imports", s.importAsset)
 	mux.HandleFunc("POST /v1/site-imports", s.importSiteCard)
+	mux.HandleFunc("POST /v1/site-documents", s.importSiteDocument)
+	mux.HandleFunc("GET /v1/presets", s.listPresets)
 	mux.HandleFunc("GET /v1/imports/{id}", s.getImport)
 	mux.HandleFunc("POST /v1/imports/{id}/lorebooks", s.attachLorebook)
 
@@ -301,6 +303,30 @@ func (s server) listImports(w http.ResponseWriter, r *http.Request) {
 	}
 	imports, err := s.store.ListImports(r.Context(), r.URL.Query().Get("card_id"), limit, offset)
 	reply(w, http.StatusOK, imports, err)
+}
+
+func (s server) listPresets(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	presets, err := s.store.ListPresets(r.Context(), limit, offset)
+	reply(w, http.StatusOK, presets, err)
+}
+
+func (s server) importSiteDocument(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[store.SiteDocumentImport](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	result, err := s.store.ImportSiteDocument(r.Context(), in)
+	status := http.StatusCreated
+	if result.Duplicate {
+		status = http.StatusOK
+	}
+	reply(w, status, result, err)
 }
 
 func (s server) importSiteCard(w http.ResponseWriter, r *http.Request) {

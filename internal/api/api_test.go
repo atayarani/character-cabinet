@@ -66,6 +66,67 @@ func TestPairingAndOrigin(t *testing.T) {
 	}
 }
 
+func TestSiteDocuments(t *testing.T) {
+	h := testAPI(t)
+	do := func(method, path, body string, status int) string {
+		t.Helper()
+		w := request(h, method, "/v1/"+path, token, origin, "application/json", body)
+		if w.Code != status {
+			t.Fatalf("%s %s: got %d, want %d: %s", method, path, w.Code, status, w.Body)
+		}
+		return w.Body.String()
+	}
+	if !strings.Contains(do("GET", "health", "", 200), `"site_documents":1`) {
+		t.Fatal("missing site document capability")
+	}
+	book := "{\n  \"name\":\"Atlas\", \"entries\":{\"0\":{\"id\":9007199254740993}}\n}\n"
+	preset := `{"name":"Night","definition":{"config":{"temperature":0.75,"seed":9007199254740993}}}`
+	for _, tc := range []struct{ kind, data, source string }{
+		{"lorebook", book, `{"site":"botbooru","url":"https://botbooru.com/lorebook/7","remote_id":"7"}`},
+		{"preset", preset, `{"site":"chub","url":"https://chub.ai/presets/me/night","remote_id":"8"}`},
+	} {
+		var asset store.Asset
+		if err := json.Unmarshal([]byte(do("POST", "assets", tc.data, 201)), &asset); err != nil {
+			t.Fatal(err)
+		}
+		payload := `{"kind":"` + tc.kind + `","asset":"` + asset.SHA256 + `","source":` + tc.source + `}`
+		var first, second store.SiteDocumentResult
+		if json.Unmarshal([]byte(do("POST", "site-documents", payload, 201)), &first) != nil ||
+			json.Unmarshal([]byte(do("POST", "site-documents", payload, 200)), &second) != nil ||
+			first.Duplicate || !second.Duplicate || first.ID == "" || first.ID != second.ID {
+			t.Fatalf("bad %s receipts: %+v %+v", tc.kind, first, second)
+		}
+		if got := do("GET", "assets/"+asset.SHA256, "", 200); got != tc.data {
+			t.Fatal("original JSON changed")
+		}
+		if tc.kind == "lorebook" {
+			if got := do("GET", "lorebooks/"+first.ID, "", 200); !strings.Contains(got, "9007199254740993") {
+				t.Fatal("lost large entry ID")
+			}
+			do("POST", "site-documents", strings.Replace(payload, `"lorebook"`, `"preset"`, 1), 400)
+		} else {
+			if first.ID != asset.SHA256 {
+				t.Fatal("preset must reference its JSON asset")
+			}
+			do("POST", "site-documents", strings.Replace(payload, "chub.ai", "chub.ai.invalid", 1), 400)
+			do("POST", "site-documents", strings.Replace(payload, `"preset"`, `"lorebook"`, 1), 400)
+		}
+	}
+	if got := do("GET", "presets?limit=1", "", 200); !strings.Contains(got, "Night") ||
+		!strings.Contains(got, "https://chub.ai/presets/me/night") || strings.Contains(got, "temperature") {
+		t.Fatalf("wrong summary: %s", got)
+	}
+	for _, path := range []string{"cards", "presets?offset=1", "lorebooks?offset=1", "imports?offset=1"} {
+		if got := do("GET", path, "", 200); strings.TrimSpace(got) != "[]" {
+			t.Fatalf("unexpected %s: %s", path, got)
+		}
+	}
+	do("GET", "presets?limit=201", "", 400)
+	if got := do("GET", "imports", "", 200); !strings.Contains(got, "https://botbooru.com/lorebook/7") {
+		t.Fatal("missing book source")
+	}
+}
+
 func TestAssetImportAndLightweightCardLists(t *testing.T) {
 	h := testAPI(t)
 	do := func(method, path, body string) *httptest.ResponseRecorder {

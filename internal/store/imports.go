@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -137,6 +138,19 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 	i.galleryAssets = nil
 	isNewCard := i.Kind == "card" && i.CardID == nil
 	err = s.write(ctx, func(tx *sql.Tx) error {
+		// Web saves are idempotent. Local imports still create separate books.
+		if site != nil && i.Kind == "lorebook" {
+			previous, err := readImport(tx.QueryRowContext(ctx, "SELECT "+importColumns+
+				" FROM imports WHERE kind = 'lorebook' AND asset = ? LIMIT 1", i.Asset))
+			if err == nil {
+				i = previous
+				i.duplicate = true
+				return nil
+			}
+			if !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
 		if isNewCard {
 			if site != nil {
 				var match string

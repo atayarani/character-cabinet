@@ -40,6 +40,9 @@ var schemaV4 string
 //go:embed schema_v5.sql
 var schemaV5 string
 
+//go:embed schema_v6.sql
+var schemaV6 string
+
 type Store struct {
 	db        *sql.DB
 	assetsDir string
@@ -73,7 +76,7 @@ func Open(directory string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	var version int
 	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err == nil {
-		migrations := [...]string{schema, schemaV2, schemaV3, schemaV4, schemaV5}
+		migrations := [...]string{schema, schemaV2, schemaV3, schemaV4, schemaV5, schemaV6}
 		if version < 0 || version > len(migrations) {
 			err = fmt.Errorf("unsupported database schema version %d", version)
 		} else {
