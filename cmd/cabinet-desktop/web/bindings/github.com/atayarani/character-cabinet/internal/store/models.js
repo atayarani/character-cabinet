@@ -51,6 +51,13 @@ export class Card {
              */
             this["updated_at"] = 0;
         }
+        if (!("tags" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["tags"] = [];
+        }
         if (!("document" in $$source)) {
             /**
              * @member
@@ -96,14 +103,18 @@ export class Card {
      * @returns {Card}
      */
     static createFrom($$source = {}) {
-        const $$createField6_0 = $$createType1;
-        const $$createField9_0 = $$createType2;
+        const $$createField5_0 = $$createType0;
+        const $$createField7_0 = $$createType2;
+        const $$createField10_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
+        }
         if ("lorebook" in $$parsedSource) {
-            $$parsedSource["lorebook"] = $$createField6_0($$parsedSource["lorebook"]);
+            $$parsedSource["lorebook"] = $$createField7_0($$parsedSource["lorebook"]);
         }
         if ("gallery_assets" in $$parsedSource) {
-            $$parsedSource["gallery_assets"] = $$createField9_0($$parsedSource["gallery_assets"]);
+            $$parsedSource["gallery_assets"] = $$createField10_0($$parsedSource["gallery_assets"]);
         }
         return new Card(/** @type {Partial<Card>} */($$parsedSource));
     }
@@ -224,6 +235,13 @@ export class CardSummary {
              */
             this["updated_at"] = 0;
         }
+        if (!("tags" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["tags"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -234,7 +252,11 @@ export class CardSummary {
      * @returns {CardSummary}
      */
     static createFrom($$source = {}) {
+        const $$createField5_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
+        }
         return new CardSummary(/** @type {Partial<CardSummary>} */($$parsedSource));
     }
 }
@@ -440,8 +462,8 @@ export class ResolvedBookLink {
 }
 
 // Private type creation functions
-const $$createType0 = ResolvedBookLink.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $Create.Array($Create.Any);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = ResolvedBookLink.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);
 const $$createType3 = LorebookOrigin.createFrom;
 const $$createType4 = $Create.Nullable($$createType3);

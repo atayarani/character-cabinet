@@ -8,14 +8,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 type CardSummary struct {
-	ID         string  `json:"id"`
-	Title      string  `json:"title"`
-	CoverAsset *string `json:"cover_asset"`
-	CreatedAt  int64   `json:"created_at"`
-	UpdatedAt  int64   `json:"updated_at"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	CoverAsset *string  `json:"cover_asset"`
+	CreatedAt  int64    `json:"created_at"`
+	UpdatedAt  int64    `json:"updated_at"`
+	Tags       []string `json:"tags"`
 }
 
 type BookLink struct {
@@ -202,13 +204,32 @@ func (s *Store) createCard(ctx context.Context, doc json.RawMessage, cover *stri
 	return cardID, title, duplicate, err
 }
 
+// Use the same wrapped or flat document shape as cardFields.
+const workingTagsSQL = `d.document -> CASE WHEN json_type(d.document, '$.data') IS NULL
+	THEN '$.tags' ELSE '$.data.tags' END`
+
+func cardTags(raw []byte) []string {
+	tags := []string{}
+	var entries []json.RawMessage
+	if json.Unmarshal(raw, &entries) == nil {
+		for _, entry := range entries {
+			var tag string
+			if json.Unmarshal(entry, &tag) == nil && strings.TrimSpace(tag) != "" {
+				tags = append(tags, tag)
+			}
+		}
+	}
+	return tags
+}
+
 func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary, error) {
 	if err := page(limit, offset); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, title, cover_asset, created_at, updated_at FROM cards
-		ORDER BY updated_at DESC, id LIMIT ? OFFSET ?
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, `+workingTagsSQL+`
+		FROM cards c JOIN card_documents d ON d.card_id = c.id
+		ORDER BY c.updated_at DESC, c.id LIMIT ? OFFSET ?
 	`, limit, offset)
 	if err != nil {
 		return nil, err
@@ -217,9 +238,11 @@ func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary
 	result := []CardSummary{}
 	for rows.Next() {
 		var c CardSummary
-		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		var tags []byte
+		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &tags); err != nil {
 			return nil, err
 		}
+		c.Tags = cardTags(tags)
 		result = append(result, c)
 	}
 	return result, rows.Err()
@@ -243,8 +266,9 @@ func (s *Store) GetCard(ctx context.Context, cardID string) (Card, error) {
 	var doc string
 	var metadata *string
 	var gallery string
+	var tags []byte
 	err := s.db.QueryRowContext(ctx, `
-		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document,
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document, `+workingTagsSQL+`,
 			cl.lorebook_id, cl.pinned_revision, COALESCE(cl.pinned_revision,
 			(SELECT MAX(r.revision) FROM lorebook_revisions r WHERE r.lorebook_id = cl.lorebook_id)),
 			m.document, (SELECT json_group_array(asset ORDER BY position) FROM card_gallery WHERE card_id = c.id)
@@ -252,13 +276,14 @@ func (s *Store) GetCard(ctx context.Context, cardID string) (Card, error) {
 		LEFT JOIN card_lorebooks cl ON cl.card_id = c.id
 		LEFT JOIN card_metadata m ON m.card_id = c.id
 		WHERE c.id = ?
-	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &bookID, &pin, &revision, &metadata, &gallery)
+	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &tags, &bookID, &pin, &revision, &metadata, &gallery)
 	if err != nil {
 		return Card{}, missing(err, "card")
 	}
 	if err := json.Unmarshal([]byte(gallery), &c.GalleryAssets); err != nil {
 		return Card{}, err
 	}
+	c.Tags = cardTags(tags)
 	c.Document = json.RawMessage(doc)
 	c.EditVersion = cardEditVersion(doc, metadata)
 	if metadata != nil {

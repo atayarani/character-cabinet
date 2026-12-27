@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -166,6 +167,51 @@ func TestAssetImportAndLightweightCardLists(t *testing.T) {
 	}
 	if got := do("POST", remove, body); got.Code != 200 || strings.TrimSpace(got.Body.String()) != "[]" {
 		t.Fatalf("expected an already absent link to return the empty gallery: %d %s", got.Code, got.Body)
+	}
+}
+
+func TestCardListTags(t *testing.T) {
+	for _, fixture := range []struct {
+		name string
+		doc  string
+		tags []string
+	}{
+		{"wrapped", `{"spec":"chara_card_v3","tags":["outside"],"data":{"name":"Guide","tags":["Dark Fantasy",null,4,"",true,{},"  ","Élf"]}}`, []string{"Dark Fantasy", "Élf"}},
+		{"flat", `{"name":"Guide","tags":["Wizard","slow burn"]}`, []string{"Wizard", "slow burn"}},
+		{"missing", `{"name":"Guide"}`, nil},
+		{"null", `{"name":"Guide","tags":null}`, nil},
+		{"not an array", `{"name":"Guide","tags":"Wizard"}`, nil},
+	} {
+		t.Run(fixture.name, func(t *testing.T) {
+			h := testAPI(t)
+			do := func(method, path, body string) *httptest.ResponseRecorder {
+				return request(h, method, path, token, origin, "application/json", body)
+			}
+			created := do("POST", "/v1/cards", `{"document":`+fixture.doc+`,"metadata":{"privateNote":"private"}}`)
+			var card store.Card
+			if created.Code != 201 || json.Unmarshal(created.Body.Bytes(), &card) != nil {
+				t.Fatalf("create card: %d %s", created.Code, created.Body)
+			}
+			checkList := func(want []string) {
+				t.Helper()
+				got := do("GET", "/v1/cards?limit=1&offset=0", "")
+				var summaries []store.CardSummary
+				if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &summaries) != nil ||
+					len(summaries) != 1 || summaries[0].ID != card.ID || summaries[0].Tags == nil ||
+					!slices.Equal(summaries[0].Tags, want) ||
+					strings.Contains(got.Body.String(), `"document"`) || strings.Contains(got.Body.String(), `"metadata"`) {
+					t.Fatalf("want summary tags %q without a document or metadata, got %d %s", want, got.Code, got.Body)
+				}
+			}
+			checkList(fixture.tags)
+			if fixture.name == "wrapped" {
+				got := do("PATCH", "/v1/cards/"+card.ID, `{"document":{"data":{"name":"Guide","tags":["Updated"]}}}`)
+				if got.Code != 200 {
+					t.Fatalf("edit card: %d %s", got.Code, got.Body)
+				}
+				checkList([]string{"Updated"})
+			}
+		})
 	}
 }
 

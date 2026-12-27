@@ -249,7 +249,8 @@ JSON requests use `Content-Type: application/json`. Asset upload and retrieval a
 | `GET /v1/imports`, `GET /v1/imports/{id}` | List import history (optional `?card_id=…`) or read one import and its image attachments. |
 | `POST /v1/imports/{id}/lorebooks` | Attach a lorebook to one PNG/APNG import with `{id, pinned_revision?}`. Omitting the revision snapshots the latest at attach time. |
 | `POST /v1/cards` | Create a working card with `{document, cover_asset?, metadata?}`. The metadata object can hold private app fields and is not part of the card document. |
-| `GET /v1/cards`, `GET /v1/cards/{id}` | Get lightweight summaries, or get the document and its resolved lorebook ID and revision. |
+| `GET /v1/cards` | List lightweight card summaries with a `tags` array from each working card document. The array contains only nonblank strings in document order, or `[]` if none exist. The list does not include card documents or private metadata. |
+| `GET /v1/cards/{id}` | Get a card summary, its document, and its resolved lorebook ID and revision. |
 | `PATCH /v1/cards/{id}` | Independently change `document`, `cover_asset`, or `lorebook`. An optional `if_edit_version` from the card read rejects the patch with 409 if the card text or private metadata changed. Use a SHA-256 for the cover, or `null` to clear it. The book link is `{id, pinned_revision?}` (omitting the pin follows the latest), or `null` to detach. Omitted fields stay unchanged. |
 | `POST /v1/cards/{id}/png` | Streams a PNG or APNG for the saved card and its linked lorebook revision. Accepts `{creator?}` to replace the creator in the export only. Never writes to the library. |
 | `DELETE /v1/cards/{id}` | Deletes the working card, not its original assets or lorebooks. |
