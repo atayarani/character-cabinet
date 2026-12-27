@@ -3,7 +3,7 @@ import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/characte
 import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
 import { renderCardPreviewMarkdown } from './preview-md.js';
 import { estimateCardDataTokens } from './estimate-tokens.js';
-import { mountTagSearch } from './tagsearch.js';
+import { mountSimilarCards, mountTagSearch } from './tagsearch.js';
 
 const $ = id => document.getElementById(id);
 const list = $('card-grid');
@@ -20,6 +20,21 @@ const tagSearch = mountTagSearch($('tag-filters'), search, resetPage, key => ({
 })[key], { open: browseTag, back: leaveTag, canGoBack: () => tagTrail.length > 0 },
 {input: 'ccm-input', select: 'ccm-select', button: 'ccm-btn ccm-btn--secondary', dialog: 'editor-dialog tag-explorer'});
 const tagTrail = [];
+// IDs of the cards behind the open card, oldest first.
+let cardTrail = [];
+const similarCards = mountSimilarCards($('similar-cards'), key => ({
+  similarCards: 'Similar cards', showMore: 'Show more', sharedTags: 'Shared tags', untitled: 'Untitled',
+})[key], (parent, card) => {
+  const button = element('button', 'similar-card');
+  button.type = 'button';
+  button.append(artwork(card.cover_asset, card.title, true));
+  button.addEventListener('click', () => leaveEditor(() => {
+    cardTrail.push(currentCard.id);
+    void openCard(card, opener);
+  }));
+  parent.append(button);
+  return button;
+}, { summary: 'cc-preview-label', button: 'ccm-btn ccm-btn--secondary' });
 const status = $('library-status');
 const stats = $('stats');
 const pageSize = 24;
@@ -167,6 +182,7 @@ async function refresh() {
     renderGrid();
   } catch (error) {
     cards = [];
+    tagSearch.setCards(cards);
     status.classList.add('is-error');
     status.textContent = `Could not load the library. ${errorText(error)}`;
   } finally {
@@ -243,8 +259,9 @@ function tagField(tags) {
     button.type = 'button';
     button.addEventListener('click', () => leaveEditor(() => {
       const { id } = currentCard;
+      const trail = cardTrail;
       closeCard();
-      browseTag(tag, id);
+      browseTag(tag, id, trail);
       $('tag-filters').querySelector('button').focus();
     }));
     item.append(button);
@@ -402,6 +419,11 @@ function showCard(card) {
   textList(d.alternate_greetings).forEach((value, i) => field(`Alternate greeting ${i + 1}`, value));
   field('Example messages', d[fieldKey(d, 'mes_example')]);
   field('Post-history instructions', d.post_history_instructions);
+  // Rank after the preview is on screen.
+  similarCards.show([]);
+  setTimeout(() => {
+    if (currentCard?.id === card.id) similarCards.show(tagSearch.similar(card.id));
+  });
 }
 
 async function loadLorebook(card, request) {
@@ -438,6 +460,7 @@ async function openCard(summary, button) {
   $('detail-status').classList.remove('is-error');
   $('detail-status').textContent = `Loading ${summary.title}…`;
   $('detail-scroll').scrollTop = 0;
+  $('back').textContent = cardTrail.length ? '← Back' : '← Library';
   $('back').focus();
   try {
     const card = await GetCard(summary.id);
@@ -632,7 +655,7 @@ async function deleteCurrentCard() {
   cards = cards.filter(item => item.id !== card.id);
   tagSearch.setCards(cards);
   gridChanged = true;
-  closeCard();
+  leaveCard();
 }
 
 async function exportPNG() {
@@ -653,10 +676,24 @@ async function exportPNG() {
   }
 }
 
+function leaveCard() {
+  while (cardTrail.length) {
+    const id = cardTrail.pop();
+    const previous = cards.find(card => card.id === id);
+    if (!previous) continue;
+    if (!editor.hidden) stopEdit();
+    void openCard(previous, opener);
+    return;
+  }
+  closeCard();
+}
+
 function closeCard() {
   if (!editor.hidden) stopEdit();
   ++detailRequest;
   currentCard = null;
+  cardTrail = [];
+  similarCards.show([]);
   $('detail').hidden = true;
   $('portrait').replaceChildren();
   $('gallery-images').replaceChildren();
@@ -677,8 +714,8 @@ function resetPage() {
   renderGrid();
 }
 
-function browseTag(tag, cardId) {
-  tagTrail.push({ ...tagSearch.state, order: sort.value, page, cardId });
+function browseTag(tag, cardId, trail = []) {
+  tagTrail.push({ ...tagSearch.state, order: sort.value, page, cardId, trail });
   tagSearch.select(tag);
   resetPage();
 }
@@ -690,7 +727,9 @@ function leaveTag() {
   page = previous.page;
   renderGrid();
   const card = cards.find(item => item.id === previous.cardId);
-  if (card) void openCard(card, list.querySelector(`[data-card-id="${CSS.escape(card.id)}"]`));
+  if (!card) return;
+  cardTrail = previous.trail;
+  void openCard(card, list.querySelector(`[data-card-id="${CSS.escape(cardTrail[0] ?? card.id)}"]`));
 }
 
 search.addEventListener('input', resetPage);
@@ -727,6 +766,7 @@ deleteDialog.addEventListener('close', () => {
 });
 function showOriginCard(origin) {
   const { card_id: id, card_title: title } = origin;
+  cardTrail = [];
   void openCard({ id, title }, list.querySelector(`[data-card-id="${CSS.escape(id)}"]`));
 }
 
@@ -770,7 +810,7 @@ $('open-linked-book').addEventListener('click', () => {
     }
   });
 });
-$('back').addEventListener('click', () => leaveEditor(closeCard));
+$('back').addEventListener('click', () => leaveEditor(leaveCard));
 $('cancel-edit').addEventListener('click', () => leaveEditor(stopEdit));
 $('add-greeting').addEventListener('click', () => {
   const input = addGreeting();
@@ -784,7 +824,7 @@ discardDialog.addEventListener('close', () => {
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || $('detail').hidden || deleteDialog.open || discardDialog.open || $('book-link-dialog').open || event.defaultPrevented) return;
-  leaveEditor(editor.hidden ? closeCard : stopEdit);
+  leaveEditor(editor.hidden ? leaveCard : stopEdit);
 });
 window.addEventListener('beforeunload', event => {
   if (saving || exporting || deleting || hasDraft() || hasLorebookDraft()) {

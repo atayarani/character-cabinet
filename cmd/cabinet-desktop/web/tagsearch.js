@@ -8,6 +8,13 @@ const number = new Intl.NumberFormat();
 const minRelatedCards = 3;
 const minLift = 1.25;
 
+const add = (parent, tag, className = '') => {
+  const node = parent.ownerDocument.createElement(tag);
+  node.className = className;
+  parent.append(node);
+  return node;
+};
+
 export function buildTagIndex(cards) {
   const labels = new Map();
   const totals = new Map();
@@ -59,6 +66,36 @@ export function buildTagIndex(cards) {
       }
       return result.sort((a, b) => b.score - a.score || byCount(a, b)).slice(0, limit);
     },
+    // Weighted Jaccard: the weight of the shared tags divided by the weight of all tags on either card.
+    similar(id, limit = 24) {
+      const source = entries.find(({card}) => card.id === id);
+      if (!source) return [];
+      const size = entries.length;
+      const weights = new Map();
+      // A tag on one card cannot match another card, so it has no weight.
+      for (const [key, count] of totals) weights.set(key, count > 1 ? Math.log(size / count) : 0);
+      const sum = tags => {
+        let total = 0;
+        for (const key of tags) total += weights.get(key);
+        return total;
+      };
+      const own = sum(source.tags);
+      const result = [];
+      for (const {card, tags, title} of entries) {
+        const shared = [...source.tags].filter(key => tags.has(key));
+        const copy = title === source.title && shared.length === tags.size && tags.size === source.tags.size;
+        // Very common tags add to the score, but they cannot make a match alone.
+        if (card === source.card || copy || shared.filter(key => totals.get(key) <= size / 2).length < 2) continue;
+        const overlap = sum(shared);
+        // Rounding keeps equal scores equal when the tags were added in a different order.
+        result.push({card, shared, score: Math.round(1e9 * overlap / (own + sum(tags) - overlap))});
+      }
+      return result.sort((a, b) => b.score - a.score || collator.compare(a.card.title ?? '', b.card.title ?? '') ||
+        (a.card.id < b.card.id ? -1 : 1)).slice(0, limit).map(({card, shared}) => ({
+        card, shared: shared.map(key => ({key, count: totals.get(key), label: labels.get(key)}))
+          .sort((a, b) => a.count - b.count || byLabel(a, b)).slice(0, 3).map(({label}) => label)
+      }));
+    },
     match(title, filters) {
       const words = normalize(title).split(/\s+/).filter(Boolean);
       const active = [...filters];
@@ -73,17 +110,48 @@ export function buildTagIndex(cards) {
   };
 }
 
+// Root is a details element. The client supplies tile(parent, card), which adds a link or button with the cover.
+export function mountSimilarCards(root, text, tile, classes = {}) {
+  const summary = add(root, 'summary', classes.summary);
+  const list = add(root, 'ul', 'similar-list');
+  const more = add(root, 'button', classes.button);
+  more.type = 'button';
+  let matches = [];
+  root.hidden = true;
+
+  function append(end) {
+    for (const {card, shared} of matches.slice(list.childElementCount, end)) {
+      const control = tile(add(list, 'li'), card);
+      const info = add(control, 'span', 'similar-info');
+      add(info, 'span', 'similar-name').textContent = card.title || text('untitled');
+      add(info, 'span', 'similar-tags').textContent = shared.join(', ');
+      control.setAttribute('aria-label', `${card.title || text('untitled')}. ${text('sharedTags')}: ${shared.join(', ')}`);
+    }
+    more.hidden = matches.length <= end;
+  }
+  more.onclick = () => {
+    const next = list.childElementCount;
+    append(24);
+    list.children[next].firstElementChild.focus();
+  };
+
+  return {
+    show(similar) {
+      matches = similar;
+      summary.textContent = text('similarCards');
+      more.textContent = text('showMore');
+      list.replaceChildren();
+      append(8);
+      root.hidden = !matches.length;
+    }
+  };
+}
+
 // The client owns navigation: open(tag) shows one tag as a new view, back() returns, canGoBack() reports the state.
 export function mountTagSearch(root, title, change, text, {open, back, canGoBack}, classes = {}) {
   const filters = new Map();
   let index = buildTagIndex([]);
   let matches = [];
-  const add = (parent, tag, className = '') => {
-    const node = root.ownerDocument.createElement(tag);
-    node.className = className;
-    parent.append(node);
-    return node;
-  };
   const button = (parent, label, action) => {
     const node = add(parent, 'button', classes.button);
     node.type = 'button';
@@ -251,6 +319,7 @@ export function mountTagSearch(root, title, change, text, {open, back, canGoBack
     setLoading(loading) {
       root.hidden = loading || (!index.size && !filters.size);
     },
+    similar: id => index.similar(id),
     get active() { return filters.size > 0; },
     get state() { return {title: title.value, filters: new Map(filters)}; },
     // Neither method renders the cards. The client sets the page first.

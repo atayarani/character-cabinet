@@ -25,6 +25,7 @@ test('card deletion requires confirmation and keeps the preview on failure', asy
     document: { getElementById: element, addEventListener() {} },
     window: { addEventListener() {} },
     mountTagSearch: () => ({setCards() {}, match: () => []}),
+    mountSimilarCards: () => ({show() {}}),
     async DeleteCard(id) {
       calls.push(id);
       if (fail) throw new Error('companion unavailable');
@@ -100,6 +101,8 @@ test('the gallery starts collapsed and its viewer supports zoom and arrow naviga
     document: { getElementById: element, createElement: node, addEventListener() {} },
     window: { addEventListener() {} },
     mountTagSearch: () => ({}),
+    mountSimilarCards: () => ({show() {}}),
+    setTimeout() {},
     estimateCardDataTokens: () => 0,
     GetCard: async () => card,
     RemoveGalleryImages: async (id, assets) => {

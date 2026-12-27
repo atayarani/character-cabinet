@@ -231,6 +231,17 @@ Select **Explore tags** to see all tags with their card counts for the whole lib
 
 **Often together** needs at least three matching cards and a share at least 1.25 times the library share. It ranks tags by how far the count is above a random selection of the same size. A very broad filter can have no such tags. The row is then hidden.
 
+### Similar cards
+
+A card preview shows up to eight **Similar cards** with up to three of the rarest tags that both cards have. **Show more** expands the list to at most 24 cards. Select the section title to collapse it. It stays collapsed for other cards until you open it again or restart the app.
+
+- Rare shared tags count more than common ones. Extra tags that the cards do not share lower the rank. Tags on only one card are ignored.
+- A match needs at least two shared tags that are not on more than half of the cards.
+- Active tag filters do not affect the list. A copy with the same name and the same tags as the open card is left out.
+- Select a similar card to open it. **← Back** or Escape returns to the previous card, and then to the library with its previous search, filters, sort order, and page. After you delete a card, the previous card opens again.
+
+The section is hidden if the card has no matches, or if the companion does not supply tags.
+
 ### Tag search source
 
 Update [tagsearch.js](cmd/cabinet-desktop/web/tagsearch.js) here first. Copy the same file to `../character-cabinet-extension/extension/tagsearch.js`. Use `cmp` to check that both files match.

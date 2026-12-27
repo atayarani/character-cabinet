@@ -74,3 +74,49 @@ test('often together ranks distinctive tags and leaves out common, weak and rare
   assert.deepEqual(related([['rare pair', 'include']]), []);
   assert.deepEqual(related([]), []);
 });
+
+test('similar cards rank by weighted tag overlap', async () => {
+  const { buildTagIndex } = await import('./web/tagsearch.js');
+  // 40 filler cards set the tag frequencies: "Broad" is on 30 or more cards, "Mid A" and "Mid B" on 12 or more.
+  const filler = Array.from({length: 40}, (_, i) => ({id: `filler-${i}`, title: 'Filler', tags: [
+    i < 30 && 'Broad', i < 12 && 'Mid A', i < 12 && 'Mid B',
+  ].filter(Boolean)}));
+  const similar = (id, cards, limit) => buildTagIndex([...cards, ...filler]).similar(id, limit)
+    .filter(({card}) => !card.id.startsWith('filler')).map(({card, shared}) => [card.id, shared]);
+
+  // Two rare shared tags beat two frequent ones when everything else is equal.
+  assert.deepEqual(similar('me', [
+    {id: 'me', title: 'Me', tags: ['Ｅ\u0301lan', 'Magie noire', 'Mid A', 'Mid B', 'Broad']},
+    {id: 'frequent', title: 'A', tags: ['mid a', 'mid b', 'Broad']},
+    {id: 'rare', title: 'B', tags: ['élan', ' MAGIE NOIRE ', 'Broad']},
+  ]), [['rare', ['Ｅ\u0301lan', 'Magie noire', 'Broad']], ['frequent', ['Mid A', 'Mid B', 'Broad']]]);
+
+  // One shared tag, or one plus a very common tag, is not a match. Untagged cards never match.
+  assert.deepEqual(similar('me', [
+    {id: 'me', title: 'Me', tags: ['One', 'Two', 'Broad']},
+    {id: 'weak', title: 'A', tags: ['One', 'Broad']},
+    {id: 'untagged', title: 'B'},
+    {id: 'pair', title: 'C', tags: ['One', 'Two']},
+  ]), [['pair', ['Two', 'One']]]);
+  assert.deepEqual(similar('untagged', [{id: 'untagged', title: 'B'}, {id: 'also', title: 'C'}]), []);
+  assert.deepEqual(similar('absent', []), []);
+
+  // Single-use tags do not lower a score, so all four tie. Names, then IDs, break the tie.
+  const tied = [
+    {id: 'me', title: 'Me', tags: ['One', 'Two', 'Only me']},
+    {id: 'z', title: 'Card 2', tags: ['Two', 'One']},
+    {id: 'b', title: 'Card 10', tags: ['One', 'Two', 'Only b']},
+    {id: 'a', title: 'card 10', tags: ['One', 'Two']},
+    {id: 'c', title: 'Card 1', tags: ['One', 'Two', 'Only c', 'Also only c']},
+  ];
+  assert.deepEqual(similar('me', tied).map(([id]) => id), ['c', 'z', 'a', 'b']);
+  assert.deepEqual(similar('me', tied, 2).map(([id]) => id), ['c', 'z']);
+
+  // Leave out a copy with the same name and tags. Keep one that differs in either.
+  assert.deepEqual(similar('me', [
+    {id: 'me', title: 'Me', tags: ['One', 'Two', 'Three']},
+    {id: 'copy', title: ' ＭＥ ', tags: ['three', 'two', 'one', 'One']},
+    {id: 'renamed', title: 'Other', tags: ['One', 'Two', 'Three']},
+    {id: 'retagged', title: 'Me', tags: ['One', 'Two']},
+  ]).map(([id]) => id), ['renamed', 'retagged']);
+});
