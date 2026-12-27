@@ -191,7 +191,7 @@ The app uses hexadecimal foreground and background colors, plus cursor, selectio
 
 ### Browse and edit cards
 
-The Manager uses the Ardia 2.0.3.8 theme, icon, grid and card preview styles, Markdown renderer, and token estimate. The desktop copies live in [the embedded web directory](cmd/cabinet-desktop/web). Search by card name or sort the full library without loading card documents. Open **Tag filters** to find tags by partial name. Each suggestion shows the number of cards with that tag in the current results across all pages. A card must match every included tag and none of the excluded tags. Remove individual filters or use **Clear tags** to keep the name search. Select a card to see its fields, animated artwork, and the linked lorebook revision and entries. Use Refresh after changing the library in Ardia.
+The Manager uses the Ardia 2.0.3.8 theme, icon, grid and card preview styles, Markdown renderer, and token estimate. The desktop copies live in [the embedded web directory](cmd/cabinet-desktop/web). Search by card name or sort the full library without loading card documents. Open **Tag filters** to find tags by partial name. Each suggestion shows the number of cards with that tag in the current results across all pages. A card must match every included tag and none of the excluded tags. Remove individual filters or use **Clear tags** to keep the name search. See [Explore tags](#explore-tags) to browse tags. Select a card to see its fields, animated artwork, and the linked lorebook revision and entries. Use Refresh after changing the library in Ardia.
 
 The grid uses still PNG thumbnails up to 320 pixels on the longest edge. It loads them as needed from `/library-assets/thumb/{sha256}`. A missing or oversized cover uses a placeholder. The detail view gets original PNG/APNG bytes from `/library-assets/{sha256}`, outside the JavaScript bindings. The desktop app does not change the originals.
 
@@ -220,6 +220,16 @@ Use **Revision history** to read an older revision. Select **Use as draft** to s
 The lorebook header shows **Imported with** when a card import records the source. The header shows **Likely from** for a single current card link without an import record at the time of the v4 database upgrade. The header shows **Origin unknown** when there is no record or the evidence is ambiguous. Later link changes do not change the recorded origin. The card name opens the source card when it is still in the library.
 
 The v4 migration records these origins without changing existing documents, links, or files.
+
+### Explore tags
+
+Select **Explore tags** to see all tags with their card counts for the whole library. Sort by **Most popular** or **A–Z**. Tags on only one card stay hidden until you search for them. Press Enter to pick the first result, or the down arrow to move into the list.
+
+- Selecting a tag in the explorer or in a card preview opens the library with only that tag included. The name search and the other filters are cleared, so the result matches the count.
+- **← Back** restores the previous name search, tag filters, sort order, and page. If you selected the tag in a card preview, that card opens again first.
+- **Often together** appears while a tag filter is active. It shows up to eight tags that are more common in the matching cards than in the whole library. The number is the count of matching cards. Selecting a tag adds it to the current filters.
+
+**Often together** needs at least three matching cards and a share at least 1.25 times the library share. It ranks tags by how far the count is above a random selection of the same size. A very broad filter can have no such tags. The row is then hidden.
 
 ### Tag search source
 

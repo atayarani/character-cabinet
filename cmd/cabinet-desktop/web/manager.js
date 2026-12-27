@@ -14,7 +14,12 @@ const tagSearch = mountTagSearch($('tag-filters'), search, resetPage, key => ({
   includeTag: 'Include', excludeTag: 'Exclude', tagSuggestions: 'Tag suggestions',
   noTagsMatch: 'No available tags match.', moreTags: 'Type to narrow the suggestions.',
   removeTag: 'Remove filter', clearTags: 'Clear tags',
-})[key], {input: 'ccm-input', select: 'ccm-select', button: 'ccm-btn ccm-btn--secondary'});
+  back: 'Back', close: 'Close', exploreTags: 'Explore tags', sortTags: 'Sort tags',
+  popularTags: 'Most popular', nameTags: 'A–Z', oftenTogether: 'Often together',
+  singleTags: '{count} tags on only one card are hidden. Search to find them.',
+})[key], { open: browseTag, back: leaveTag, canGoBack: () => tagTrail.length > 0 },
+{input: 'ccm-input', select: 'ccm-select', button: 'ccm-btn ccm-btn--secondary', dialog: 'editor-dialog tag-explorer'});
+const tagTrail = [];
 const status = $('library-status');
 const stats = $('stats');
 const pageSize = 24;
@@ -215,14 +220,37 @@ function markdown(text) {
   return node;
 }
 
-function field(label, value, rich = true) {
-  if (typeof value !== 'string' || !value.trim()) return;
+function fieldBlock(label, content) {
   const section = element('details', 'cc-preview-block');
   section.open = true;
   const surface = element('div', 'cc-preview-value-surface');
-  surface.append(rich ? markdown(value) : element('div', 'cc-preview-text', value));
+  surface.append(content);
   section.append(element('summary', 'cc-preview-label', label), surface);
   $('fields').append(section);
+}
+
+function field(label, value, rich = true) {
+  if (typeof value !== 'string' || !value.trim()) return;
+  fieldBlock(label, rich ? markdown(value) : element('div', 'cc-preview-text', value));
+}
+
+function tagField(tags) {
+  if (!tags.length) return;
+  const links = element('ul', 'card-tags');
+  links.append(...tags.map(tag => {
+    const item = element('li');
+    const button = element('button', 'ccm-btn ccm-btn--secondary', tag);
+    button.type = 'button';
+    button.addEventListener('click', () => leaveEditor(() => {
+      const { id } = currentCard;
+      closeCard();
+      browseTag(tag, id);
+      $('tag-filters').querySelector('button').focus();
+    }));
+    item.append(button);
+    return item;
+  }));
+  fieldBlock('Tags', links);
 }
 
 function setGalleryZoom(actualSize) {
@@ -363,7 +391,7 @@ function showCard(card) {
     return row;
   }));
   $('fields').replaceChildren();
-  field('Tags', textList(d.tags).join(', '), false);
+  tagField(textList(d.tags));
   field('Creator', d.creator, false);
   field('Description', d[fieldKey(d, 'description')]);
   field('Personality', d.personality);
@@ -647,6 +675,22 @@ function closeCard() {
 function resetPage() {
   page = 0;
   renderGrid();
+}
+
+function browseTag(tag, cardId) {
+  tagTrail.push({ ...tagSearch.state, order: sort.value, page, cardId });
+  tagSearch.select(tag);
+  resetPage();
+}
+
+function leaveTag() {
+  const previous = tagTrail.pop();
+  tagSearch.restore(previous);
+  sort.value = previous.order;
+  page = previous.page;
+  renderGrid();
+  const card = cards.find(item => item.id === previous.cardId);
+  if (card) void openCard(card, list.querySelector(`[data-card-id="${CSS.escape(card.id)}"]`));
 }
 
 search.addEventListener('input', resetPage);

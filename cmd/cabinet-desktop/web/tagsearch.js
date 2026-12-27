@@ -1,8 +1,16 @@
 // Canonical source. Copy to character-cabinet-extension/extension/tagsearch.js.
 const normalize = text => text.normalize('NFKC').trim().toLowerCase();
+const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
+const byLabel = (a, b) => collator.compare(a.label, b.label) || (a.key < b.key ? -1 : 1);
+const byCount = (a, b) => b.count - a.count || byLabel(a, b);
+const number = new Intl.NumberFormat();
+// Fewer cards or a smaller lift is too weak to call a relationship.
+const minRelatedCards = 3;
+const minLift = 1.25;
 
 export function buildTagIndex(cards) {
   const labels = new Map();
+  const totals = new Map();
   const entries = cards.map(card => {
     const tags = new Set();
     for (const tag of Array.isArray(card.tags) ? card.tags : []) {
@@ -12,11 +20,45 @@ export function buildTagIndex(cards) {
       if (!labels.has(key)) labels.set(key, tag.trim());
       tags.add(key);
     }
+    for (const key of tags) totals.set(key, (totals.get(key) ?? 0) + 1);
     return {card, tags, title: normalize(card.title ?? '')};
   });
 
+  const countTags = matches => {
+    const counts = new Map();
+    for (const {tags} of matches) {
+      for (const key of tags) counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  };
+
   return {
     size: labels.size,
+    // Whole-library counts. Tags on only one card stay hidden until the user searches.
+    list(query, order) {
+      const term = normalize(query);
+      const tags = [];
+      let hidden = 0;
+      for (const [key, count] of totals) {
+        if (!term && count === 1) hidden++;
+        else if (key.includes(term)) tags.push({key, count, label: labels.get(key)});
+      }
+      return {tags: tags.sort(order === 'name' ? byLabel : byCount), hidden};
+    },
+    // Rank by how far the count exceeds a random draw of the same size (hypergeometric z-score).
+    related(matches, filters, limit = 8) {
+      const size = entries.length;
+      const drawn = matches.length;
+      const result = [];
+      for (const [key, count] of countTags(matches)) {
+        const share = totals.get(key) / size;
+        const expected = drawn * share;
+        if (filters.has(key) || count < minRelatedCards || count < expected * minLift) continue;
+        const deviation = Math.sqrt(expected * (1 - share) * (size - drawn) / (size - 1));
+        result.push({key, count, label: labels.get(key), score: (count - expected) / deviation});
+      }
+      return result.sort((a, b) => b.score - a.score || byCount(a, b)).slice(0, limit);
+    },
     match(title, filters) {
       const words = normalize(title).split(/\s+/).filter(Boolean);
       const active = [...filters];
@@ -25,19 +67,14 @@ export function buildTagIndex(cards) {
     },
     suggest(matches, query, filters) {
       const term = normalize(query);
-      const counts = new Map();
-      for (const {tags} of matches) {
-        for (const key of tags) {
-          if (!filters.has(key) && key.includes(term)) counts.set(key, (counts.get(key) ?? 0) + 1);
-        }
-      }
-      return [...counts].map(([key, count]) => ({key, count, label: labels.get(key)}))
-        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label) || a.key.localeCompare(b.key));
+      return [...countTags(matches)].filter(([key]) => !filters.has(key) && key.includes(term))
+        .map(([key, count]) => ({key, count, label: labels.get(key)})).sort(byCount);
     }
   };
 }
 
-export function mountTagSearch(root, title, change, text, classes = {}) {
+// The client owns navigation: open(tag) shows one tag as a new view, back() returns, canGoBack() reports the state.
+export function mountTagSearch(root, title, change, text, {open, back, canGoBack}, classes = {}) {
   const filters = new Map();
   let index = buildTagIndex([]);
   let matches = [];
@@ -54,6 +91,26 @@ export function mountTagSearch(root, title, change, text, classes = {}) {
     node.onclick = action;
     return node;
   };
+  const choice = (parent, {label, count}, action) =>
+    button(add(parent, 'li'), `${label} (${number.format(count)})`, action);
+  // Enter picks the first result. The down arrow moves into the results.
+  const pickFirst = list => event => {
+    if (event.isComposing || !['ArrowDown', 'Enter'].includes(event.key)) return;
+    const first = list.querySelector('button');
+    if (!first) return;
+    event.preventDefault();
+    if (event.key === 'Enter') first.click();
+    else first.focus();
+  };
+
+  const backButton = button(root, '', () => back());
+  const explore = button(root, '', () => {
+    exploreQuery.value = '';
+    dialog.showModal();
+    renderExplorer();
+  });
+  explore.setAttribute('aria-haspopup', 'dialog');
+  backButton.hidden = true;
   const panel = add(root, 'details');
   const summary = add(panel, 'summary');
   const controls = add(panel, 'div', 'tag-controls');
@@ -66,7 +123,52 @@ export function mountTagSearch(root, title, change, text, classes = {}) {
   const message = add(panel, 'p', 'tag-message');
   message.setAttribute('role', 'status');
   const active = add(root, 'div', 'tag-active');
-  root.hidden = true;
+  const related = add(root, 'div', 'tag-related');
+  const relatedTitle = add(related, 'span');
+  const relatedTags = add(related, 'ul');
+  root.hidden = related.hidden = true;
+
+  // The dialog sits outside the root so that a refresh cannot hide it while it is modal.
+  const dialog = add(root.ownerDocument.body, 'dialog', classes.dialog ?? 'tag-explorer');
+  const heading = add(dialog, 'div', 'tag-explorer-bar');
+  const headingText = add(heading, 'h2');
+  const close = button(heading, '', () => dialog.close());
+  const exploreControls = add(dialog, 'div', 'tag-controls');
+  const exploreQuery = add(exploreControls, 'input', classes.input);
+  exploreQuery.type = 'search';
+  exploreQuery.autocomplete = 'off';
+  exploreQuery.autofocus = true;
+  const order = add(exploreControls, 'select', classes.select);
+  for (const value of ['count', 'name']) add(order, 'option').value = value;
+  const exploreMessage = add(dialog, 'p', 'tag-message');
+  exploreMessage.setAttribute('role', 'status');
+  const exploreTags = add(dialog, 'ul', 'tag-explorer-list');
+
+  function renderExplorer() {
+    if (!dialog.open) return;
+    const {tags, hidden} = index.list(exploreQuery.value, order.value);
+    const rows = root.ownerDocument.createDocumentFragment();
+    for (const tag of tags) {
+      choice(rows, tag, () => {
+        dialog.close();
+        open(tag.label);
+      });
+    }
+    exploreTags.replaceChildren(rows);
+    exploreTags.scrollTop = 0;
+    exploreMessage.textContent = hidden ? text('singleTags').replace('{count}', number.format(hidden)) :
+      tags.length ? '' : text('noTagsMatch');
+  }
+
+  function renderRelated() {
+    const tags = filters.size ? index.related(matches, filters) : [];
+    related.hidden = !tags.length;
+    relatedTags.replaceChildren();
+    for (const tag of tags) {
+      const control = choice(relatedTags, tag, () => setFilter(tag.key, {label: tag.label, mode: 'include'}));
+      control.setAttribute('aria-label', `${text('includeTag')}: ${control.textContent}`);
+    }
+  }
 
   function setFilter(key, filter) {
     if (filter) filters.set(key, filter);
@@ -80,10 +182,10 @@ export function mountTagSearch(root, title, change, text, classes = {}) {
     if (!panel.open || root.hidden) return;
     const suggestions = index.suggest(matches, query.value, filters);
     choices.replaceChildren();
-    for (const {key, label, count} of suggestions.slice(0, 12)) {
-      const control = button(add(choices, 'li'), `${label} (${count.toLocaleString()})`, () => {
+    for (const tag of suggestions.slice(0, 12)) {
+      const control = choice(choices, tag, () => {
         query.value = '';
-        setFilter(key, {label, mode: mode.value});
+        setFilter(tag.key, {label: tag.label, mode: mode.value});
       });
       control.setAttribute('aria-label', `${mode.selectedOptions[0].textContent}: ${control.textContent}`);
     }
@@ -108,14 +210,11 @@ export function mountTagSearch(root, title, change, text, classes = {}) {
   }
 
   panel.ontoggle = query.oninput = mode.onchange = renderChoices;
-  query.onkeydown = event => {
-    if (event.isComposing || !['ArrowDown', 'Enter'].includes(event.key)) return;
-    const first = choices.querySelector('button');
-    if (!first) return;
-    event.preventDefault();
-    if (event.key === 'Enter') first.click();
-    else first.focus();
-  };
+  query.onkeydown = pickFirst(choices);
+  exploreQuery.oninput = order.onchange = renderExplorer;
+  exploreQuery.onkeydown = pickFirst(exploreTags);
+  // The close event arrives late. Keep the list if the dialog is open again.
+  dialog.onclose = () => { if (!dialog.open) exploreTags.replaceChildren(); };
 
   const relabel = () => {
     summary.textContent = text('tagFilters');
@@ -125,23 +224,55 @@ export function mountTagSearch(root, title, change, text, classes = {}) {
     mode.options[0].textContent = text('includeTag');
     mode.options[1].textContent = text('excludeTag');
     choices.setAttribute('aria-label', text('tagSuggestions'));
+    backButton.textContent = `← ${text('back')}`;
+    explore.textContent = headingText.textContent = text('exploreTags');
+    dialog.setAttribute('aria-label', explore.textContent);
+    close.textContent = text('close');
+    exploreQuery.placeholder = query.placeholder;
+    exploreQuery.setAttribute('aria-label', query.placeholder);
+    order.setAttribute('aria-label', text('sortTags'));
+    order.options[0].textContent = text('popularTags');
+    order.options[1].textContent = text('nameTags');
+    exploreTags.setAttribute('aria-label', explore.textContent);
+    relatedTitle.textContent = text('oftenTogether');
+    relatedTags.setAttribute('aria-label', relatedTitle.textContent);
     renderFilters();
     renderChoices();
+    renderRelated();
+    renderExplorer();
   };
   relabel();
 
   return {
     setCards(cards) {
       index = buildTagIndex(cards);
+      renderExplorer();
     },
     setLoading(loading) {
       root.hidden = loading || (!index.size && !filters.size);
     },
     get active() { return filters.size > 0; },
+    get state() { return {title: title.value, filters: new Map(filters)}; },
+    // Neither method renders the cards. The client sets the page first.
+    restore(state) {
+      if (dialog.open) dialog.close();
+      title.value = state.title;
+      filters.clear();
+      for (const [key, filter] of state.filters) filters.set(key, filter);
+      renderFilters();
+    },
+    select(tag) {
+      const key = normalize(tag);
+      this.restore({title: '', filters: new Map(key ? [[key, {label: tag.trim(), mode: 'include'}]] : [])});
+    },
     match() {
       matches = index.match(title.value, [...filters].map(([key, filter]) => [key, filter.mode]));
       root.hidden = !index.size && !filters.size;
+      const wasFocused = root.ownerDocument.activeElement === backButton;
+      backButton.hidden = !canGoBack();
+      if (wasFocused && backButton.hidden) explore.focus();
       renderChoices();
+      renderRelated();
       return matches.map(({card}) => card);
     },
     relabel

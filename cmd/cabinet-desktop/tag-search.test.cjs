@@ -32,3 +32,45 @@ test('tag search counts distinct cards across pages and combines exact filters w
   assert.deepEqual(match('old elara'), ['legacy']);
   assert.deepEqual(buildTagIndex([]).match('', filters), []);
 });
+
+test('the tag explorer hides single-use tags until a search and sorts both ways', async () => {
+  const { buildTagIndex } = await import('./web/tagsearch.js');
+  const index = buildTagIndex([
+    {id: '1', title: 'A', tags: ['Magic', 'Élan', 'zebra', 'Tag 10']},
+    {id: '2', title: 'B', tags: ['Ｍagic', 'E\u0301lan', 'Tag 2', 'Tag 10']},
+    {id: '3', title: 'C', tags: ['magic', ' MAGIC ', 'Tag 2', '魔法']},
+    {id: '4', title: 'D'},
+  ]);
+  const list = (query, order) => {
+    const { tags, hidden } = index.list(query, order);
+    return [tags.map(({label, count}) => [label, count]), hidden];
+  };
+  assert.deepEqual(list('', 'count'), [[['Magic', 3], ['Élan', 2], ['Tag 2', 2], ['Tag 10', 2]], 2]);
+  assert.deepEqual(list('', 'name'), [[['Élan', 2], ['Magic', 3], ['Tag 2', 2], ['Tag 10', 2]], 2]);
+  assert.deepEqual(list('ZEB', 'count'), [[['zebra', 1]], 0]);
+  assert.deepEqual(list('魔', 'name'), [[['魔法', 1]], 0]);
+  assert.deepEqual(list('e\u0301l', 'count'), [[['Élan', 2]], 0]);
+  assert.deepEqual(list('absent', 'count'), [[], 0]);
+  assert.deepEqual(buildTagIndex([]).list('', 'count'), {tags: [], hidden: 0});
+});
+
+test('often together ranks distinctive tags and leaves out common, weak and rare ones', async () => {
+  const { buildTagIndex } = await import('./web/tagsearch.js');
+  // 100 cards. The first 20 match the filter.
+  const index = buildTagIndex(Array.from({length: 100}, (_, i) => ({id: String(i), title: i < 5 ? 'First' : 'Card', tags: [
+    i < 20 && 'Éclair', i < 95 && 'Common', i < 15 && 'Close', (i < 12 || i > 79) && 'Loose',
+    i < 2 && 'Rare pair', i % 5 === 0 && 'Even spread', i >= 20 && 'Elsewhere',
+  ].filter(Boolean)})));
+  const related = (filters, title = '', limit) => {
+    const active = new Map(filters);
+    return index.related(index.match(title, active), active, limit).map(({label, count}) => [label, count]);
+  };
+  // Every matching card has "Common", but so does nearly every other card.
+  assert.deepEqual(related([['éclair', 'include']]), [['Close', 15], ['Loose', 12]]);
+  assert.deepEqual(related([['éclair', 'include']], '', 1), [['Close', 15]]);
+  assert.deepEqual(related([['éclair', 'include'], ['close', 'include']]), [['Loose', 12]]);
+  assert.deepEqual(related([['close', 'include']]), [['Éclair', 15], ['Loose', 12]]);
+  assert.deepEqual(related([['éclair', 'include']], 'first'), [['Close', 5], ['Loose', 5]]);
+  assert.deepEqual(related([['rare pair', 'include']]), []);
+  assert.deepEqual(related([]), []);
+});
