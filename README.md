@@ -191,7 +191,7 @@ The app uses hexadecimal foreground and background colors, plus cursor, selectio
 
 ### Browse and edit cards
 
-The Manager uses the Ardia 2.0.3.8 theme, icon, grid and card preview styles, Markdown renderer, and token estimate. The desktop copies live in [the embedded web directory](cmd/cabinet-desktop/web). Search by card name or sort the full library without loading card documents. Select a card to see its fields, animated artwork, and the linked lorebook revision and entries. Use Refresh after changing the library in Ardia.
+The Manager uses the Ardia 2.0.3.8 theme, icon, grid and card preview styles, Markdown renderer, and token estimate. The desktop copies live in [the embedded web directory](cmd/cabinet-desktop/web). Search by card name or sort the full library without loading card documents. Open **Tag filters** to find tags by partial name. Each suggestion shows the number of cards with that tag in the current results across all pages. A card must match every included tag and none of the excluded tags. Remove individual filters or use **Clear tags** to keep the name search. Select a card to see its fields, animated artwork, and the linked lorebook revision and entries. Use Refresh after changing the library in Ardia.
 
 The grid uses still PNG thumbnails up to 320 pixels on the longest edge. It loads them as needed from `/library-assets/thumb/{sha256}`. A missing or oversized cover uses a placeholder. The detail view gets original PNG/APNG bytes from `/library-assets/{sha256}`, outside the JavaScript bindings. The desktop app does not change the originals.
 
@@ -220,6 +220,10 @@ Use **Revision history** to read an older revision. Select **Use as draft** to s
 The lorebook header shows **Imported with** when a card import records the source. The header shows **Likely from** for a single current card link without an import record at the time of the v4 database upgrade. The header shows **Origin unknown** when there is no record or the evidence is ambiguous. Later link changes do not change the recorded origin. The card name opens the source card when it is still in the library.
 
 The v4 migration records these origins without changing existing documents, links, or files.
+
+### Tag search source
+
+Update [tagsearch.js](cmd/cabinet-desktop/web/tagsearch.js) here first. Copy the same file to `../character-cabinet-extension/extension/tagsearch.js`. Use `cmp` to check that both files match.
 
 ### Regenerate Wails bindings
 

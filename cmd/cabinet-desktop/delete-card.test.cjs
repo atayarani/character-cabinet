@@ -24,6 +24,7 @@ test('card deletion requires confirmation and keeps the preview on failure', asy
   const context = vm.createContext({
     document: { getElementById: element, addEventListener() {} },
     window: { addEventListener() {} },
+    mountTagSearch: () => ({setCards() {}, match: () => []}),
     async DeleteCard(id) {
       calls.push(id);
       if (fail) throw new Error('companion unavailable');
@@ -98,6 +99,7 @@ test('the gallery starts collapsed and its viewer supports zoom and arrow naviga
   const context = vm.createContext({
     document: { getElementById: element, createElement: node, addEventListener() {} },
     window: { addEventListener() {} },
+    mountTagSearch: () => ({}),
     estimateCardDataTokens: () => 0,
     GetCard: async () => card,
     RemoveGalleryImages: async (id, assets) => {

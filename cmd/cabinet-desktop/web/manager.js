@@ -3,11 +3,18 @@ import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/characte
 import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
 import { renderCardPreviewMarkdown } from './preview-md.js';
 import { estimateCardDataTokens } from './estimate-tokens.js';
+import { mountTagSearch } from './tagsearch.js';
 
 const $ = id => document.getElementById(id);
 const list = $('card-grid');
 const search = $('search');
 const sort = $('sort');
+const tagSearch = mountTagSearch($('tag-filters'), search, resetPage, key => ({
+  tagFilters: 'Tag filters', searchTags: 'Search tags', tagAction: 'Tag action',
+  includeTag: 'Include', excludeTag: 'Exclude', tagSuggestions: 'Tag suggestions',
+  noTagsMatch: 'No available tags match.', moreTags: 'Type to narrow the suggestions.',
+  removeTag: 'Remove filter', clearTags: 'Clear tags',
+})[key], {input: 'ccm-input', select: 'ccm-select', button: 'ccm-btn ccm-btn--secondary'});
 const status = $('library-status');
 const stats = $('stats');
 const pageSize = 24;
@@ -91,14 +98,13 @@ function artwork(asset, title, thumbnail) {
 }
 
 function renderGrid() {
-  const terms = search.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const order = sort.value;
-  const matches = cards.filter(card => terms.every(term => card.title.toLocaleLowerCase().includes(term)));
+  const matches = tagSearch.match();
   matches.sort((a, b) => (order === 'title' ? 0 : b[order] - a[order]) || compareNames(a.title, b.title));
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   page = Math.min(page, pages - 1);
 
-  stats.textContent = terms.length ? `${matches.length} of ${cards.length} cards` : `${cards.length} cards`;
+  stats.textContent = search.value.trim() || tagSearch.active ? `${matches.length} of ${cards.length} cards` : `${cards.length} cards`;
   status.hidden = matches.length !== 0;
   status.classList.remove('is-error');
   status.textContent = cards.length ? 'No cards match this search.' : 'Your library has no cards yet.';
@@ -133,6 +139,7 @@ function disableLibraryActions(disabled) {
 async function refresh() {
   disableLibraryActions(true);
   search.disabled = sort.disabled = true;
+  tagSearch.setLoading(true);
   $('pager').hidden = stats.hidden = true;
   list.replaceChildren();
   status.classList.remove('is-error');
@@ -147,6 +154,7 @@ async function refresh() {
       if (batch.length < batchSize) break;
     }
     cards = [...summary.values()];
+    tagSearch.setCards(cards);
     page = 0;
     stats.title = `Library ID: ${id}`;
     stats.hidden = false;
@@ -552,9 +560,14 @@ async function saveCard(event) {
   currentCard = saved;
   const summary = cards.find(card => card.id === saved.id);
   if (summary) {
-    const { title, updated_at, cover_asset } = saved;
-    gridChanged ||= summary.title !== title || summary.updated_at !== updated_at || summary.cover_asset !== cover_asset;
-    Object.assign(summary, { title, updated_at, cover_asset });
+    const { title, updated_at, cover_asset, tags } = saved;
+    const changed = summary.title !== title || summary.updated_at !== updated_at || summary.cover_asset !== cover_asset ||
+      JSON.stringify(summary.tags) !== JSON.stringify(tags);
+    if (changed) {
+      Object.assign(summary, { title, updated_at, cover_asset, tags });
+      tagSearch.setCards(cards);
+      gridChanged = true;
+    }
   }
   stopEdit();
   showCard(saved);
@@ -589,6 +602,7 @@ async function deleteCurrentCard() {
     deleteButton.focus();
   }
   cards = cards.filter(item => item.id !== card.id);
+  tagSearch.setCards(cards);
   gridChanged = true;
   closeCard();
 }
