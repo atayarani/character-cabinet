@@ -254,6 +254,10 @@ ccm-companion -concepts-model /path/to/embeddinggemma-2-Q8_0.gguf -concepts-llam
 
 Keep the existing companion arguments, including its extension origin. Do not start a second companion for the same library. The companion does not download the model or contact a remote service. It runs the model only for indexing and sends text through a private Unix socket. It does not send tags, creator notes, or private metadata to the model.
 
+Store the model outside temporary caches and the library directory. For example, use `~/.local/share/character-card-manager-models/embeddinggemma-2-Q8_0.gguf`. This directory is not included in library backups or replaced by library restores. Make a separate backup of the model if you need offline recovery.
+
+Before replacing the model, keep a copy of the current model and both LaunchAgent plists. Verify the new model's checksum. Update `-concepts-model` in both the staged and installed LaunchAgent configurations. Stop and start the LaunchAgent to load the changed configuration. The model checksum identifies cached vectors, so a different model rebuilds the index. To recover from a failed replacement, restore the previous model and plists, then restart the LaunchAgent. Use the install and restart procedures in [macOS companion operations](#macos-companion-operations).
+
 The first index can take several minutes. Matches appear as cards are indexed. The companion checks for new, changed, or deleted cards automatically. Reopen or refresh a preview to see the latest results. The section stays hidden when there are no indexed matches or when the feature is off. No ratings are required.
 
 The companion stores a private, rebuildable `concept-vectors.json` beside the library database. It does not change the database schema. Library backups do not include this cache. To disable indexing, remove the model option from the companion configuration.
