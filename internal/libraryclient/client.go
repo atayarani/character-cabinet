@@ -190,6 +190,16 @@ func (c *Client) ListCards(ctx context.Context, limit, offset int) ([]store.Card
 	return cards, err
 }
 
+func (c *Client) SimilarConcepts(ctx context.Context, id string) ([]store.CardSummary, error) {
+	path, err := itemPath("/cards", id)
+	if err != nil {
+		return nil, err
+	}
+	cards := []store.CardSummary{}
+	err = c.json(ctx, http.MethodGet, path+"/concepts", nil, &cards)
+	return cards, err
+}
+
 func (c *Client) GetCard(ctx context.Context, id string) (store.Card, error) {
 	var card store.Card
 	path, err := itemPath("/cards", id)

@@ -34,7 +34,7 @@ func desktopFixture(t *testing.T) (*desktop.Library, *libraryclient.Client, *sto
 	t.Cleanup(func() { _ = db.Close() })
 	token := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	companion := httptest.NewUnstartedServer(nil)
-	companion.Config.Handler = api.New(db, companion.Listener.Addr().String(), "", token)
+	companion.Config.Handler = api.New(db, companion.Listener.Addr().String(), "", token, nil)
 	companion.Start()
 	t.Cleanup(companion.Close)
 	client, err := libraryclient.Connect(ctx, companion.Listener.Addr().(*net.TCPAddr).Port, token, db.LibraryID())

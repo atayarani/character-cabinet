@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/atayarani/character-cabinet/internal/api"
+	"github.com/atayarani/character-cabinet/internal/concepts"
 	"github.com/atayarani/character-cabinet/internal/store"
 	"github.com/atayarani/desktop-kit/companion"
 )
@@ -27,6 +28,8 @@ func main() {
 	configDir := flag.String("config-dir", "", "pairing token directory (default: $XDG_CONFIG_HOME/character-card-manager or ~/.config/character-card-manager)")
 	port := flag.Int("port", 8765, "loopback port; 0 selects a free port")
 	origin := flag.String("origin", "", "exact chrome-extension:// origin to allow; omit for CLI-only use")
+	conceptModel := flag.String("concepts-model", "", "local EmbeddingGemma 2 GGUF path; omit to disable Similar concepts")
+	conceptRunner := flag.String("concepts-llama-server", "llama-server", "llama-server executable for Similar concepts")
 	flag.Usage = func() {
 		fmt.Fprintln(flag.CommandLine.Output(), "Usage: ccm-companion [flags] [backup | restore BACKUP_DIRECTORY]")
 		flag.PrintDefaults()
@@ -38,7 +41,7 @@ func main() {
 		}
 		return
 	}
-	if err := run(*dataDir, *configDir, *port, *origin); err != nil {
+	if err := run(*dataDir, *configDir, *port, *origin, *conceptModel, *conceptRunner); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -59,7 +62,7 @@ func appDirectory(override, variable, homeFallback string) (string, error) {
 	return filepath.Join(base, "character-card-manager"), nil
 }
 
-func run(dataOverride, configOverride string, port int, origin string) error {
+func run(dataOverride, configOverride string, port int, origin, conceptModel, conceptRunner string) error {
 	dataDir, err := appDirectory(dataOverride, "XDG_DATA_HOME", ".local/share")
 	if err != nil {
 		return err
@@ -89,17 +92,29 @@ func run(dataOverride, configOverride string, port int, origin string) error {
 	if err != nil {
 		return err
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var similarConcepts func(string) []store.CardSummary
+	if conceptModel != "" {
+		index := concepts.New(db, dataDir, conceptRunner, conceptModel)
+		similarConcepts = index.Similar
+		worker, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			index.Run(worker)
+		}()
+		defer func() { cancel(); <-done }()
+	}
 	host := listener.Addr().String()
 	srv := &http.Server{
-		Handler:           api.New(db, host, origin, token),
+		Handler:           api.New(db, host, origin, token, similarConcepts),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       30 * time.Second,
 	}
 	log.Printf("CCM data API on http://%s; library: %s; pairing token file: %s", host, dataDir, tokenPath)
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(listener) }()
 	select {

@@ -111,10 +111,10 @@ export function buildTagIndex(cards) {
 }
 
 // Root is a details element. The client supplies tile(parent, card), which adds a link or button with the cover.
-export function mountSimilarCards(root, text, tile, classes = {}) {
-  const summary = add(root, 'summary', classes.summary);
+export function mountSimilarCards(root, text, tile, {summary: summaryClass, button, heading = 'similarCards'} = {}) {
+  const summary = add(root, 'summary', summaryClass);
   const list = add(root, 'ul', 'similar-list');
-  const more = add(root, 'button', classes.button);
+  const more = add(root, 'button', button);
   more.type = 'button';
   let matches = [];
   root.hidden = true;
@@ -123,9 +123,11 @@ export function mountSimilarCards(root, text, tile, classes = {}) {
     for (const {card, shared} of matches.slice(list.childElementCount, end)) {
       const control = tile(add(list, 'li'), card);
       const info = add(control, 'span', 'similar-info');
-      add(info, 'span', 'similar-name').textContent = card.title || text('untitled');
-      add(info, 'span', 'similar-tags').textContent = shared.join(', ');
-      control.setAttribute('aria-label', `${card.title || text('untitled')}. ${text('sharedTags')}: ${shared.join(', ')}`);
+      const title = card.title || text('untitled');
+      add(info, 'span', 'similar-name').textContent = title;
+      const tags = shared?.join(', ');
+      if (tags) add(info, 'span', 'similar-tags').textContent = tags;
+      control.setAttribute('aria-label', tags ? `${title}. ${text('sharedTags')}: ${tags}` : title);
     }
     more.hidden = matches.length <= end;
   }
@@ -137,8 +139,8 @@ export function mountSimilarCards(root, text, tile, classes = {}) {
 
   return {
     show(similar) {
-      matches = similar;
-      summary.textContent = text('similarCards');
+      matches = similar.slice(0, 24);
+      summary.textContent = text(heading);
       more.textContent = text('showMore');
       list.replaceChildren();
       append(8);

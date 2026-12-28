@@ -33,6 +33,10 @@ func (l *Library) ListCards(ctx context.Context, limit, offset int) ([]store.Car
 	return l.client.ListCards(ctx, limit, offset)
 }
 
+func (l *Library) GetSimilarConcepts(ctx context.Context, id string) ([]store.CardSummary, error) {
+	return l.client.SimilarConcepts(ctx, id)
+}
+
 func (l *Library) GetCard(ctx context.Context, id string) (store.Card, error) {
 	return l.client.GetCard(ctx, id)
 }

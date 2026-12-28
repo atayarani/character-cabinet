@@ -1,4 +1,4 @@
-import { DeleteCard, GetCard, GetLorebook, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
+import { DeleteCard, GetCard, GetLorebook, GetSimilarConcepts, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
 import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
 import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
 import { renderCardPreviewMarkdown } from './preview-md.js';
@@ -22,19 +22,26 @@ const tagSearch = mountTagSearch($('tag-filters'), search, resetPage, key => ({
 const tagTrail = [];
 // IDs of the cards behind the open card, oldest first.
 let cardTrail = [];
-const similarCards = mountSimilarCards($('similar-cards'), key => ({
-  similarCards: 'Similar cards', showMore: 'Show more', sharedTags: 'Shared tags', untitled: 'Untitled',
-})[key], (parent, card) => {
+const similarText = key => ({
+  similarCards: 'Similar cards', similarConcepts: 'Similar concepts', showMore: 'Show more',
+  sharedTags: 'Shared tags', untitled: 'Untitled',
+})[key];
+const similarClasses = { summary: 'cc-preview-label', button: 'ccm-btn ccm-btn--secondary' };
+const similarCards = mountSimilarCards($('similar-cards'), similarText, similarCardTile, similarClasses);
+const similarConcepts = mountSimilarCards($('similar-concepts'), similarText, similarCardTile,
+  { ...similarClasses, heading: 'similarConcepts' });
+
+function similarCardTile(parent, card) {
   const button = element('button', 'similar-card');
   button.type = 'button';
-  button.append(artwork(card.cover_asset, card.title, true));
+  button.append(artwork(card.cover_asset, card.title || '', true));
   button.addEventListener('click', () => leaveEditor(() => {
     cardTrail.push(currentCard.id);
     void openCard(card, opener);
   }));
   parent.append(button);
   return button;
-}, { summary: 'cc-preview-label', button: 'ccm-btn ccm-btn--secondary' });
+}
 const status = $('library-status');
 const stats = $('stats');
 const pageSize = 24;
@@ -44,6 +51,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 let cards = [];
 let page = 0;
 let detailRequest = 0;
+let conceptRequest = 0;
 let currentCard;
 let opener;
 let gridChanged = false;
@@ -180,6 +188,7 @@ async function refresh() {
     stats.hidden = false;
     search.disabled = sort.disabled = false;
     renderGrid();
+    if (currentCard && !$('card-preview').hidden) void loadConcepts(currentCard.id);
   } catch (error) {
     cards = [];
     tagSearch.setCards(cards);
@@ -426,6 +435,19 @@ function showCard(card) {
   });
 }
 
+async function loadConcepts(id) {
+  const request = ++conceptRequest;
+  similarConcepts.show([]);
+  try {
+    const cards = await GetSimilarConcepts(id);
+    if (request === conceptRequest && currentCard?.id === id) {
+      similarConcepts.show((cards ?? []).map(card => ({card})));
+    }
+  } catch {
+    // Concepts are optional. Keep the preview and the tag matches available.
+  }
+}
+
 async function loadLorebook(card, request) {
   const lore = $('lorebook-status');
   $('open-linked-book').hidden = !card.lorebook;
@@ -465,7 +487,7 @@ async function openCard(summary, button) {
   try {
     const card = await GetCard(summary.id);
     if (request !== detailRequest) return;
-    $('card-gallery').open = false;
+    $('card-gallery').open = $('similar-concepts').open = false;
     $('card-info-details').open = $('private-note-preview').open = $('card-lorebook').open = true;
     showCard(card);
     currentCard = card;
@@ -473,6 +495,7 @@ async function openCard(summary, button) {
     $('card-preview').hidden = false;
     $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = false;
     void loadLorebook(card, request);
+    void loadConcepts(card.id);
   } catch (error) {
     if (request !== detailRequest) return;
     $('detail-status').classList.add('is-error');
@@ -624,6 +647,7 @@ async function saveCard(event) {
   showCard(saved);
   notice('Changes saved to the shared library.');
   void loadLorebook(saved, ++detailRequest);
+  void loadConcepts(saved.id);
 }
 
 function notice(text, error = false) {
@@ -694,6 +718,7 @@ function closeCard() {
   currentCard = null;
   cardTrail = [];
   similarCards.show([]);
+  similarConcepts.show([]);
   $('detail').hidden = true;
   $('portrait').replaceChildren();
   $('gallery-images').replaceChildren();
@@ -803,6 +828,7 @@ $('open-linked-book').addEventListener('click', () => {
         if (request === detailRequest) {
           currentCard = saved;
           void loadLorebook(saved, request);
+          void loadConcepts(saved.id);
         }
       } catch (error) {
         if (request === detailRequest) notice(`Could not refresh the card. ${errorText(error)}`, true);

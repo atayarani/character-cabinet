@@ -22,11 +22,15 @@ type server struct {
 
 // New serves requests for one numeric loopback host:port and at most one
 // browser origin. Local CLI requests without Origin still require the token.
-func New(db *store.Store, host, origin, token string) http.Handler {
+func New(db *store.Store, host, origin, token string, similarConcepts func(string) []store.CardSummary) http.Handler {
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1}, nil)
+		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1}
+		if similarConcepts != nil {
+			health["similar_concepts"] = 1
+		}
+		reply(w, http.StatusOK, health, nil)
 	})
 	mux.HandleFunc("PUT /v1/migration/ardia/cards/{id}", s.copyArdiaCard)
 	mux.HandleFunc("GET /v1/migration/ardia/cards/{id}", s.getArdiaReceipt)
@@ -36,6 +40,13 @@ func New(db *store.Store, host, origin, token string) http.Handler {
 	mux.HandleFunc("GET /v1/cards", s.listCards)
 	mux.HandleFunc("POST /v1/cards", s.createCard)
 	mux.HandleFunc("GET /v1/cards/{id}", s.getCard)
+	mux.HandleFunc("GET /v1/cards/{id}/concepts", func(w http.ResponseWriter, r *http.Request) {
+		cards := []store.CardSummary{}
+		if similarConcepts != nil {
+			cards = similarConcepts(r.PathValue("id"))
+		}
+		reply(w, http.StatusOK, cards, nil)
+	})
 	mux.HandleFunc("POST /v1/cards/{id}/png", s.exportCardPNG)
 	mux.HandleFunc("PATCH /v1/cards/{id}", s.patchCard)
 	mux.HandleFunc("DELETE /v1/cards/{id}", s.deleteCard)

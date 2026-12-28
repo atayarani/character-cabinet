@@ -242,6 +242,22 @@ A card preview shows up to eight **Similar cards** with up to three of the rares
 
 The section is hidden if the card has no matches, or if the companion does not supply tags.
 
+### Similar concepts
+
+**Similar concepts** is a separate, collapsed section in card previews. It ranks cards by their working description, personality, and scenario, not by tags. Open the section to see up to eight cards. **Show more** expands it to at most 24. The tag-based **Similar cards** section does not change.
+
+The feature is off by default. To enable it, add these options to the companion command or to its LaunchAgent `ProgramArguments`. Use a local EmbeddingGemma 2 text GGUF and a `llama-server` build that supports that model and Unix sockets. Use absolute paths in a LaunchAgent.
+
+```sh
+ccm-companion -concepts-model /path/to/embeddinggemma-2-Q8_0.gguf -concepts-llama-server /path/to/llama-server
+```
+
+Keep the existing companion arguments, including its extension origin. Do not start a second companion for the same library. The companion does not download the model or contact a remote service. It runs the model only for indexing and sends text through a private Unix socket. It does not send tags, creator notes, or private metadata to the model.
+
+The first index can take several minutes. Matches appear as cards are indexed. The companion checks for new, changed, or deleted cards automatically. Reopen or refresh a preview to see the latest results. The section stays hidden when there are no indexed matches or when the feature is off. No ratings are required.
+
+The companion stores a private, rebuildable `concept-vectors.json` beside the library database. It does not change the database schema. Library backups do not include this cache. To disable indexing, remove the model option from the companion configuration.
+
 ### Tag search source
 
 Update [tagsearch.js](cmd/cabinet-desktop/web/tagsearch.js) here first. Copy the same file to `../character-cabinet-extension/extension/tagsearch.js`. Use `cmp` to check that both files match.
@@ -275,6 +291,7 @@ JSON requests use `Content-Type: application/json`. Asset upload and retrieval a
 | `POST /v1/imports/{id}/lorebooks` | Attach a lorebook to one PNG/APNG import with `{id, pinned_revision?}`. Omitting the revision snapshots the latest at attach time. |
 | `POST /v1/cards` | Create a working card with `{document, cover_asset?, metadata?}`. The metadata object can hold private app fields and is not part of the card document. |
 | `GET /v1/cards` | List lightweight card summaries with a `tags` array from each working card document. The array contains only nonblank strings in document order, or `[]` if none exist. The list does not include card documents or private metadata. |
+| `GET /v1/cards/{id}/concepts` | Returns up to 24 indexed card summaries in text-similarity order. Returns `[]` if unavailable. The response contains no source text, vectors, or scores. Health reports `similar_concepts: 1` when configured. |
 | `GET /v1/cards/{id}` | Get a card summary, its document, and its resolved lorebook ID and revision. |
 | `PATCH /v1/cards/{id}` | Independently change `document`, `cover_asset`, or `lorebook`. An optional `if_edit_version` from the card read rejects the patch with 409 if the card text or private metadata changed. Use a SHA-256 for the cover, or `null` to clear it. The book link is `{id, pinned_revision?}` (omitting the pin follows the latest), or `null` to detach. Omitted fields stay unchanged. |
 | `POST /v1/cards/{id}/png` | Streams a PNG or APNG for the saved card and its linked lorebook revision. Accepts `{creator?}` to replace the creator in the export only. Never writes to the library. |

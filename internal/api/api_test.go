@@ -26,7 +26,7 @@ func testAPI(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	return New(db, host, origin, token)
+	return New(db, host, origin, token, nil)
 }
 
 func request(handler http.Handler, method, path, bearer, requestOrigin, mediaType, body string) *httptest.ResponseRecorder {

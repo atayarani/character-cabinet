@@ -81,6 +81,16 @@ export function GetLorebook(id, revision) {
 }
 
 /**
+ * @param {string} id
+ * @returns {$CancellablePromise<store$0.CardSummary[]>}
+ */
+export function GetSimilarConcepts(id) {
+    return $Call.ByID(3762936353, id).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType3($result);
+    }));
+}
+
+/**
  * @returns {$CancellablePromise<string>}
  */
 export function LibraryID() {

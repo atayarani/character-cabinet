@@ -46,7 +46,7 @@ func TestClientAgainstCompanion(t *testing.T) {
 	current.Store(db)
 	token := base64.RawURLEncoding.EncodeToString(make([]byte, 32))
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		api.New(current.Load(), r.Host, "", token).ServeHTTP(w, r)
+		api.New(current.Load(), r.Host, "", token, nil).ServeHTTP(w, r)
 	}))
 	defer server.Close()
 	port := server.Listener.Addr().(*net.TCPAddr).Port
@@ -111,6 +111,9 @@ func TestClientAgainstCompanion(t *testing.T) {
 	card, err = client.GetCard(ctx, card.ID)
 	if err != nil || card.Lorebook == nil || card.Lorebook.Revision != 1 || !bytes.Contains(card.Document, []byte("Character details")) {
 		t.Fatalf("card detail: %+v, %v", card, err)
+	}
+	if concepts, err := client.SimilarConcepts(ctx, card.ID); err != nil || len(concepts) != 0 {
+		t.Fatalf("disabled concepts: %+v, %v", concepts, err)
 	}
 	pinned, err := client.GetLorebook(ctx, card.Lorebook.ID, &card.Lorebook.Revision)
 	if err != nil || pinned.Title != "Independent lore" {
