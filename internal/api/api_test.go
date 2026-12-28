@@ -67,6 +67,38 @@ func TestPairingAndOrigin(t *testing.T) {
 	}
 }
 
+func TestDuplicateScanEndpoint(t *testing.T) {
+	h := testAPI(t)
+	if got := request(h, "GET", "/v1/duplicate-cards", "", "", "", ""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated scan: got %d", got.Code)
+	}
+	for _, doc := range []string{
+		`{"document":{"name":"Synthetic","description":"Same","tags":["a"]}}`,
+		`{"document":{"name":"Synthetic","description":"Same","tags":["a","b"]}}`,
+	} {
+		if got := request(h, "POST", "/v1/cards", token, "", "application/json", doc); got.Code != http.StatusCreated {
+			t.Fatalf("create card: %d %s", got.Code, got.Body)
+		}
+	}
+	got := request(h, "GET", "/v1/duplicate-cards", token, "", "", "")
+	if got.Code != http.StatusOK {
+		t.Fatalf("scan: %d %s", got.Code, got.Body)
+	}
+	var groups []store.DuplicateGroup
+	if err := json.Unmarshal(got.Body.Bytes(), &groups); err != nil || len(groups) != 1 {
+		t.Fatalf("expected one duplicate group, got %s: %v", got.Body, err)
+	}
+	if len(groups[0].Pairs) != 1 || groups[0].Pairs[0].Classification != "near" {
+		t.Fatalf("expected a near duplicate pair: %+v", groups[0])
+	}
+	if strings.Contains(got.Body.String(), "Synthetic") || got.Header().Get("X-CCM-Library-ID") == "" {
+		t.Fatal("scan must omit card text and report library identity")
+	}
+	if got := request(h, "GET", "/v1/duplicate-cards", token, "https://invalid.example", "", ""); got.Code != http.StatusForbidden {
+		t.Fatalf("unexpected origin: got %d", got.Code)
+	}
+}
+
 func TestSiteDocuments(t *testing.T) {
 	h := testAPI(t)
 	do := func(method, path, body string, status int) string {

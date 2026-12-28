@@ -38,6 +38,7 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	mux.HandleFunc("POST /v1/site-covers", s.putSiteCover)
 	mux.HandleFunc("GET /v1/assets/{sha}", s.getAsset)
 	mux.HandleFunc("GET /v1/cards", s.listCards)
+	mux.HandleFunc("GET /v1/duplicate-cards", s.scanDuplicates)
 	mux.HandleFunc("POST /v1/cards", s.createCard)
 	mux.HandleFunc("GET /v1/cards/{id}", s.getCard)
 	mux.HandleFunc("GET /v1/cards/{id}/concepts", func(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +211,11 @@ func (s server) listCards(w http.ResponseWriter, r *http.Request) {
 	}
 	cards, err := s.store.ListCards(r.Context(), limit, offset)
 	reply(w, http.StatusOK, cards, err)
+}
+
+func (s server) scanDuplicates(w http.ResponseWriter, r *http.Request) {
+	groups, err := s.store.ScanDuplicates(r.Context())
+	reply(w, http.StatusOK, groups, err)
 }
 
 func (s server) createCard(w http.ResponseWriter, r *http.Request) {
