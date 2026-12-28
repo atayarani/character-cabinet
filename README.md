@@ -28,13 +28,13 @@ Initialize or clone the code repository in this source folder. Keep the live lib
 
 The companion listens only on `127.0.0.1:8765` by default (`-port` changes the port). Requests need `Authorization: Bearer <token>`. To rotate the token, stop the companion, remove the token file from the configuration directory, and restart; the library remains intact.
 
-For browser requests from the same-ID Ardia fork, also pass `-origin chrome-extension://jkeelklilnekgjlbhkjdkcpegmnpajfm`. Origin checking is not a substitute for the token. The extension should keep the token in extension-owned contexts, never site content scripts, and call the numeric loopback address. No browser integration is enabled by starting the service.
+For browser requests, also pass `-origin` with the full `chrome-extension://…` value from **Settings → Local companion** in the [extension](https://github.com/atayarani/character-cabinet-extension). The companion accepts one exact origin. Origin checking is not a substitute for the token. The extension should keep the token in extension-owned contexts, never site content scripts, and call the numeric loopback address. No browser integration is enabled by starting the service.
 
 The companion logs authenticated site-import requests to standard error. Each line shows `POST /v1/site-imports`, the client type, and `saved`, `duplicate`, or `rejected`. This log does not include tokens, URLs, card names, or request contents.
 
 ## CI and macOS builds
 
-Run `make ci` from the repository root for the same checks and build as [GitHub Actions](.github/workflows/app.yml). Use macOS with Xcode Command Line Tools, Go 1.26 or later, and Node.js 24 or later. The desktop app requires macOS 27.0 or later.
+Run `make ci` from the repository root for the same checks and build as [GitHub Actions](.github/workflows/app.yml). Use macOS with Xcode Command Line Tools, Go 1.26 or later, and the Node.js version in [mise.toml](mise.toml). The desktop app requires macOS 27.0 or later.
 
 | Command | Result |
 |---|---|
@@ -77,7 +77,7 @@ Run the commands in this section from the app source folder. Use `make -C /path/
 | Live database and assets | `~/.local/share/character-card-manager/` |
 | Pairing token | `~/.config/character-card-manager/pairing-token` |
 | Listener | `127.0.0.1:8765` |
-| Ardia origin | `chrome-extension://jkeelklilnekgjlbhkjdkcpegmnpajfm` |
+| Extension origin | The `-origin` value in the LaunchAgent. It must match **Settings → Local companion** in the extension. |
 
 ### Install, start, restart, and stop
 
