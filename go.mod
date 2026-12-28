@@ -2,6 +2,8 @@ module github.com/atayarani/character-cabinet
 
 go 1.26.0
 
+toolchain go1.27.5
+
 require (
 	github.com/atayarani/desktop-kit v0.2.0
 	golang.org/x/image v0.45.0
