@@ -1,6 +1,7 @@
 import { DeleteCard, GetCard, GetLorebook, GetSimilarConcepts, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
 import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
 import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
+import { openDuplicates } from './duplicates.js';
 import { renderCardPreviewMarkdown } from './preview-md.js';
 import { estimateCardDataTokens } from './estimate-tokens.js';
 import { mountSimilarCards, mountTagSearch } from './tagsearch.js';
@@ -161,7 +162,7 @@ function renderGrid() {
 }
 
 function disableLibraryActions(disabled) {
-  importCardsButton.disabled = importLorebooksButton.disabled = $('refresh').disabled = $('browse-lorebooks').disabled = disabled;
+  importCardsButton.disabled = importLorebooksButton.disabled = $('refresh').disabled = $('browse-lorebooks').disabled = $('review-duplicates').disabled = disabled;
 }
 
 async function refresh() {
@@ -801,6 +802,18 @@ $('browse-lorebooks').addEventListener('click', () => {
     $('library').hidden = false;
     $('browse-lorebooks').focus();
   } });
+});
+$('review-duplicates').addEventListener('click', () => {
+  const scroll = $('content-scroll').scrollTop;
+  $('library').hidden = true;
+  openDuplicates({
+    getCards: () => cards,
+    onClose: () => {
+      $('library').hidden = false;
+      $('content-scroll').scrollTop = scroll;
+      $('review-duplicates').focus({ preventScroll: true });
+    },
+  });
 });
 $('manage-linked-book').addEventListener('click', () => {
   if (!currentCard) return;

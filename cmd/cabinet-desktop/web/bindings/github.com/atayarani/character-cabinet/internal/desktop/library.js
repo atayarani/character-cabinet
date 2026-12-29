@@ -32,12 +32,23 @@ export function ApplyLorebookEdits(text, title, edits) {
 }
 
 /**
+ * @param {string} idA
+ * @param {string} idB
+ * @returns {$CancellablePromise<$models.DuplicateComparison>}
+ */
+export function CompareDuplicateCards(idA, idB) {
+    return $Call.ByID(2665620588, idA, idB).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType0($result);
+    }));
+}
+
+/**
  * @param {libraryclient$0.NewCard} card
  * @returns {$CancellablePromise<store$0.Card>}
  */
 export function CreateCard(card) {
     return $Call.ByID(3443324223, card).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType1($result);
     }));
 }
 
@@ -47,7 +58,7 @@ export function CreateCard(card) {
  */
 export function CreateLorebook(doc) {
     return $Call.ByID(3225833744, doc).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType1($result);
+        return $$createType2($result);
     }));
 }
 
@@ -65,7 +76,7 @@ export function DeleteCard(id) {
  */
 export function GetCard(id) {
     return $Call.ByID(1479970729, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType1($result);
     }));
 }
 
@@ -76,7 +87,7 @@ export function GetCard(id) {
  */
 export function GetLorebook(id, revision) {
     return $Call.ByID(985626698, id, revision).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType1($result);
+        return $$createType2($result);
     }));
 }
 
@@ -86,7 +97,7 @@ export function GetLorebook(id, revision) {
  */
 export function GetSimilarConcepts(id) {
     return $Call.ByID(3762936353, id).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+        return $$createType4($result);
     }));
 }
 
@@ -104,7 +115,7 @@ export function LibraryID() {
  */
 export function ListCards(limit, offset) {
     return $Call.ByID(1131726728, limit, offset).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType3($result);
+        return $$createType4($result);
     }));
 }
 
@@ -115,7 +126,7 @@ export function ListCards(limit, offset) {
  */
 export function ListLorebooks(limit, offset) {
     return $Call.ByID(2278539229, limit, offset).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType5($result);
+        return $$createType6($result);
     }));
 }
 
@@ -126,7 +137,7 @@ export function ListLorebooks(limit, offset) {
  */
 export function PatchCard(id, patch) {
     return $Call.ByID(557869875, id, patch).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType1($result);
     }));
 }
 
@@ -137,7 +148,7 @@ export function PatchCard(id, patch) {
  */
 export function ReadLorebookDraft(id, revision) {
     return $Call.ByID(2019317947, id, revision).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType7($result);
     }));
 }
 
@@ -148,7 +159,7 @@ export function ReadLorebookDraft(id, revision) {
  */
 export function RemoveGalleryImages(id, assets) {
     return $Call.ByID(2706629763, id, assets).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType7($result);
+        return $$createType8($result);
     }));
 }
 
@@ -159,7 +170,7 @@ export function RemoveGalleryImages(id, assets) {
  */
 export function ReviseLorebook(id, doc) {
     return $Call.ByID(3144085636, id, doc).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType1($result);
+        return $$createType2($result);
     }));
 }
 
@@ -173,7 +184,7 @@ export function ReviseLorebook(id, doc) {
  */
 export function SaveCardEdits(id, version, fields, privateNote) {
     return $Call.ByID(782475795, id, version, fields, privateNote).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType0($result);
+        return $$createType1($result);
     }));
 }
 
@@ -184,16 +195,27 @@ export function SaveCardEdits(id, version, fields, privateNote) {
  */
 export function SaveLorebookDraft(id, text) {
     return $Call.ByID(366923648, id, text).then(/** @type {($result: any) => any} */(($result) => {
-        return $$createType6($result);
+        return $$createType7($result);
+    }));
+}
+
+/**
+ * @returns {$CancellablePromise<$models.DuplicateScanResult>}
+ */
+export function ScanDuplicates() {
+    return $Call.ByID(1634489430).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType9($result);
     }));
 }
 
 // Private type creation functions
-const $$createType0 = store$0.Card.createFrom;
-const $$createType1 = store$0.Lorebook.createFrom;
-const $$createType2 = store$0.CardSummary.createFrom;
-const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = store$0.LorebookSummary.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.LorebookDraft.createFrom;
-const $$createType7 = $Create.Array($Create.Any);
+const $$createType0 = $models.DuplicateComparison.createFrom;
+const $$createType1 = store$0.Card.createFrom;
+const $$createType2 = store$0.Lorebook.createFrom;
+const $$createType3 = store$0.CardSummary.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = store$0.LorebookSummary.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $models.LorebookDraft.createFrom;
+const $$createType8 = $Create.Array($Create.Any);
+const $$createType9 = $models.DuplicateScanResult.createFrom;

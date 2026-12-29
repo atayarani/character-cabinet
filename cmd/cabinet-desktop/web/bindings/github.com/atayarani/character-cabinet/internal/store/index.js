@@ -6,6 +6,8 @@ export {
     Card,
     CardPatch,
     CardSummary,
+    DuplicateGroup,
+    DuplicatePair,
     Lorebook,
     LorebookOrigin,
     LorebookSummary,

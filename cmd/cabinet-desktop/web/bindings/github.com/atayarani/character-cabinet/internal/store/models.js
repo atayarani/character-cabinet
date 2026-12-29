@@ -261,6 +261,101 @@ export class CardSummary {
     }
 }
 
+export class DuplicateGroup {
+    /**
+     * Creates a new DuplicateGroup instance.
+     * @param {Partial<DuplicateGroup>} [$$source = {}] - The source object to create the DuplicateGroup.
+     */
+    constructor($$source = {}) {
+        if (!("card_ids" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["card_ids"] = [];
+        }
+        if (!("pairs" in $$source)) {
+            /**
+             * @member
+             * @type {DuplicatePair[]}
+             */
+            this["pairs"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateGroup instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateGroup}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType0;
+        const $$createField1_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("card_ids" in $$parsedSource) {
+            $$parsedSource["card_ids"] = $$createField0_0($$parsedSource["card_ids"]);
+        }
+        if ("pairs" in $$parsedSource) {
+            $$parsedSource["pairs"] = $$createField1_0($$parsedSource["pairs"]);
+        }
+        return new DuplicateGroup(/** @type {Partial<DuplicateGroup>} */($$parsedSource));
+    }
+}
+
+/**
+ * DuplicatePair classifies two cards in a group. Conflicts do not affect matching.
+ */
+export class DuplicatePair {
+    /**
+     * Creates a new DuplicatePair instance.
+     * @param {Partial<DuplicatePair>} [$$source = {}] - The source object to create the DuplicatePair.
+     */
+    constructor($$source = {}) {
+        if (!("card_ids" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["card_ids"] = Array.from({ length: 2 }, () => "");
+        }
+        if (!("classification" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["classification"] = "";
+        }
+        if (!("metadata_conflict" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["metadata_conflict"] = false;
+        }
+        if (!("lorebook_conflict" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["lorebook_conflict"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicatePair instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicatePair}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DuplicatePair(/** @type {Partial<DuplicatePair>} */($$parsedSource));
+    }
+}
+
 export class Lorebook {
     /**
      * Creates a new Lorebook instance.
@@ -319,7 +414,7 @@ export class Lorebook {
      * @returns {Lorebook}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType4;
+        const $$createField5_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin" in $$parsedSource) {
             $$parsedSource["origin"] = $$createField5_0($$parsedSource["origin"]);
@@ -465,5 +560,7 @@ export class ResolvedBookLink {
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = ResolvedBookLink.createFrom;
 const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = LorebookOrigin.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
+const $$createType3 = DuplicatePair.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = LorebookOrigin.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);

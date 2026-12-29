@@ -37,9 +37,10 @@ var (
 )
 
 type Client struct {
-	base      string
-	token     string
-	libraryID string
+	base            string
+	token           string
+	libraryID       string
+	duplicateReview bool
 }
 
 type HTTPError struct {
@@ -73,7 +74,8 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 	}
 	defer res.Body.Close()
 	var health struct {
-		Version int `json:"api_version"`
+		Version         int `json:"api_version"`
+		DuplicateReview int `json:"duplicate_review"`
 	}
 	id := res.Header.Get(libraryHeader)
 	if err := readJSON(res.Body, &health); err != nil {
@@ -83,10 +85,13 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 		return nil, errors.New("companion did not identify an API v1 library")
 	}
 	c.libraryID = id
+	c.duplicateReview = health.DuplicateReview == 1
 	return c, nil
 }
 
 func (c *Client) LibraryID() string { return c.libraryID }
+
+func (c *Client) SupportsDuplicateReview() bool { return c.duplicateReview }
 
 func (c *Client) request(ctx context.Context, method, path, mediaType string, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
@@ -188,6 +193,47 @@ func (c *Client) ListCards(ctx context.Context, limit, offset int) ([]store.Card
 	var cards []store.CardSummary
 	err = c.json(ctx, http.MethodGet, path, nil, &cards)
 	return cards, err
+}
+
+func (c *Client) ScanDuplicates(ctx context.Context) ([]store.DuplicateGroup, error) {
+	groups := []store.DuplicateGroup{}
+	err := c.json(ctx, http.MethodGet, "/duplicate-cards", nil, &groups)
+	if groups == nil {
+		groups = []store.DuplicateGroup{}
+	}
+	return groups, err
+}
+
+func (c *Client) ListImports(ctx context.Context, cardID string, limit, offset int) ([]store.Import, error) {
+	path, err := listPath("/imports", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if cardID != "" {
+		if !itemIDPattern.MatchString(cardID) {
+			return nil, errors.New("invalid library item ID")
+		}
+		path += "&card_id=" + url.QueryEscape(cardID)
+	}
+	imports := []store.Import{}
+	err = c.json(ctx, http.MethodGet, path, nil, &imports)
+	return imports, err
+}
+
+func (c *Client) GetArdiaReceiptByCard(ctx context.Context, cardID string) (*store.ArdiaReceipt, error) {
+	path, err := itemPath("/cards", cardID)
+	if err != nil {
+		return nil, err
+	}
+	var receipt store.ArdiaReceipt
+	if err := c.json(ctx, http.MethodGet, path+"/ardia-receipt", nil, &receipt); err != nil {
+		var failure *HTTPError
+		if errors.As(err, &failure) && failure.Status == http.StatusNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &receipt, nil
 }
 
 func (c *Client) SimilarConcepts(ctx context.Context, id string) ([]store.CardSummary, error) {

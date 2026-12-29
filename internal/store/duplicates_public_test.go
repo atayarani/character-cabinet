@@ -110,7 +110,7 @@ func TestScanDuplicatesPublicInvalidUnicode(t *testing.T) {
 
 func TestScanDuplicatesPublicMemoryLimit(t *testing.T) {
 	for _, metadata := range []bool{false, true} {
-		t.Run(fmt.Sprintf("metadata=%v", metadata), func(t *testing.T) {
+		t.Run(fmt.Sprintf("retained_candidates_metadata=%v", metadata), func(t *testing.T) {
 			ctx := context.Background()
 			s, err := store.Open(t.TempDir())
 			if err != nil {
@@ -118,13 +118,13 @@ func TestScanDuplicatesPublicMemoryLimit(t *testing.T) {
 			}
 			defer s.Close()
 			padding := strings.Repeat("x", 3<<20)
-			for i := 0; i < 8; i++ {
-				doc := fmt.Sprintf(`{"name":"unique-%d"}`, i)
+			for i := 0; i < 12; i++ {
+				doc := `{"name":"duplicate-candidate"}`
 				var private json.RawMessage
 				if metadata {
-					private = json.RawMessage(fmt.Sprintf(`{"notes":"%s"}`, padding))
+					private = json.RawMessage(fmt.Sprintf(`{"notes":"%s-%d"}`, padding, i))
 				} else {
-					doc = fmt.Sprintf(`{"name":"unique-%d","extension":"%s"}`, i, padding)
+					doc = fmt.Sprintf(`{"name":"duplicate-candidate","tags":["t-%d"],"extension":"%s"}`, i, padding)
 				}
 				if _, err := s.CreateCard(ctx, json.RawMessage(doc), nil, private); err != nil {
 					t.Fatal(err)

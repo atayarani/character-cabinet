@@ -55,8 +55,8 @@ func TestClientAgainstCompanion(t *testing.T) {
 	_, err := libraryclient.Connect(ctx, port, badToken, "")
 	mustStatus(t, err, http.StatusUnauthorized)
 	client, err := libraryclient.Connect(ctx, port, token+"\n", "")
-	if err != nil || client.LibraryID() != db.LibraryID() {
-		t.Fatalf("could not connect to the expected library: %v", err)
+	if err != nil || client.LibraryID() != db.LibraryID() || !client.SupportsDuplicateReview() {
+		t.Fatalf("could not connect to the expected library: %v (dupReview=%v)", err, client.SupportsDuplicateReview())
 	}
 
 	original, err := base64.StdEncoding.DecodeString(twoFramePNG)
@@ -114,6 +114,15 @@ func TestClientAgainstCompanion(t *testing.T) {
 	}
 	if concepts, err := client.SimilarConcepts(ctx, card.ID); err != nil || len(concepts) != 0 {
 		t.Fatalf("disabled concepts: %+v, %v", concepts, err)
+	}
+	if groups, err := client.ScanDuplicates(ctx); err != nil || len(groups) != 0 {
+		t.Fatalf("scan duplicates: %+v, %v", groups, err)
+	}
+	if imports, err := client.ListImports(ctx, card.ID, 10, 0); err != nil || len(imports) != 0 {
+		t.Fatalf("list imports: %+v, %v", imports, err)
+	}
+	if receipt, err := client.GetArdiaReceiptByCard(ctx, card.ID); err != nil || receipt != nil {
+		t.Fatalf("missing ardia receipt: %+v, %v", receipt, err)
 	}
 	pinned, err := client.GetLorebook(ctx, card.Lorebook.ID, &card.Lorebook.Revision)
 	if err != nil || pinned.Title != "Independent lore" {

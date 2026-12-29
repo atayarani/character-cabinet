@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="manager.css">
   <link rel="stylesheet" href="lorebooks.css">
+  <link rel="stylesheet" href="duplicates.css">
 </head>
 <body>
   <main class="main-content" id="library">
@@ -31,6 +32,7 @@
         <button class="ccm-btn ccm-btn--primary" id="import-cards" type="button">Import cards</button>
         <button class="ccm-btn ccm-btn--secondary" id="import-lorebooks" type="button">Import lorebooks</button>
         <button class="ccm-btn ccm-btn--secondary" id="browse-lorebooks" type="button">Lorebooks</button>
+        <button class="ccm-btn ccm-btn--secondary" id="review-duplicates" type="button">Review duplicates</button>
         <div class="search-box" role="search">
           <input type="search" id="search" class="ccm-input" aria-label="Search by card name" placeholder="Search by card name">
         </div>
@@ -345,6 +347,48 @@
       <button class="ccm-btn ccm-btn--primary" id="book-link-save" type="button">Save link</button>
     </div>
   </dialog>
+
+  <main class="main-content dup-workspace" id="dup-workspace" aria-label="Review duplicates" hidden>
+    <header class="toolbar dup-bar">
+      <button class="ccm-btn ccm-btn--secondary" id="dup-back" type="button">← Library</button>
+      <h1>Review duplicates</h1>
+      <span class="dup-badge" id="dup-mode">Read-only review</span>
+      <button class="ccm-btn ccm-btn--secondary" id="dup-show-skipped" type="button" hidden></button>
+      <button class="ccm-btn ccm-btn--secondary" id="dup-rescan" type="button">Rescan</button>
+    </header>
+    <section class="dup-summary" id="dup-summary" aria-label="Duplicate summary" hidden></section>
+    <p class="dup-notice" id="dup-notice" role="status" hidden></p>
+    <p class="dup-status" id="dup-status" role="status" hidden></p>
+    <div class="dup-layout" id="dup-layout" hidden>
+      <aside class="dup-sidebar" aria-label="Duplicate groups">
+        <div class="dup-sidebar-head">
+          <h2>Groups</h2>
+        </div>
+        <div class="dup-group-list" id="dup-groups"></div>
+      </aside>
+      <section class="dup-compare" id="dup-compare" aria-label="Side-by-side comparison">
+        <div class="dup-compare-bar">
+          <div class="dup-pair-controls" id="dup-pair-controls">
+            <label class="dup-select-label">
+              <span>Card A</span>
+              <select class="ccm-select" id="dup-select-a"></select>
+            </label>
+            <button class="ccm-btn ccm-btn--secondary" id="dup-swap" type="button" aria-label="Swap Card A and Card B">Swap</button>
+            <label class="dup-select-label">
+              <span>Card B</span>
+              <select class="ccm-select" id="dup-select-b"></select>
+            </label>
+          </div>
+          <div class="dup-actions">
+            <button class="ccm-btn ccm-btn--secondary" id="dup-skip" type="button">Skip</button>
+            <button class="ccm-btn ccm-btn--secondary" id="dup-cancel" type="button">Cancel</button>
+          </div>
+        </div>
+        <p class="dup-status" id="dup-compare-status" role="status" hidden></p>
+        <div class="dup-comparison" id="dup-comparison" hidden></div>
+      </section>
+    </div>
+  </main>
 
   <script type="module" src="appearance.js"></script>
   <script type="module" src="manager.js"></script>

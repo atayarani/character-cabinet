@@ -10,6 +10,668 @@ import { Create as $Create } from "/wails/runtime.js";
 // @ts-ignore: Unused imports
 import * as store$0 from "../store/models.js";
 
+export class DuplicateArdiaReceipt {
+    /**
+     * Creates a new DuplicateArdiaReceipt instance.
+     * @param {Partial<DuplicateArdiaReceipt>} [$$source = {}] - The source object to create the DuplicateArdiaReceipt.
+     */
+    constructor($$source = {}) {
+        if (!("source_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["source_id"] = "";
+        }
+        if (!("copied_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["copied_at"] = 0;
+        }
+        if (!("metadata_changed" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["metadata_changed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateArdiaReceipt instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateArdiaReceipt}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DuplicateArdiaReceipt(/** @type {Partial<DuplicateArdiaReceipt>} */($$parsedSource));
+    }
+}
+
+export class DuplicateCardSide {
+    /**
+     * Creates a new DuplicateCardSide instance.
+     * @param {Partial<DuplicateCardSide>} [$$source = {}] - The source object to create the DuplicateCardSide.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["title"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["cover_asset"] = undefined;
+        }
+        if (!("created_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["created_at"] = 0;
+        }
+        if (!("updated_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["updated_at"] = 0;
+        }
+        if (!("edit_version" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["edit_version"] = "";
+        }
+        if (!("tags" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["tags"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["private_note"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["has_private_note"] = undefined;
+        }
+        if (!("has_metadata" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["has_metadata"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {DuplicateLorebook | null | undefined}
+             */
+            this["lorebook"] = undefined;
+        }
+        if (!("gallery_assets" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["gallery_assets"] = [];
+        }
+        if (!("imports" in $$source)) {
+            /**
+             * @member
+             * @type {DuplicateImport[]}
+             */
+            this["imports"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["imports_truncated"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["imports_error"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {DuplicateArdiaReceipt | null | undefined}
+             */
+            this["ardia_receipt"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["ardia_error"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateCardSide instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateCardSide}
+     */
+    static createFrom($$source = {}) {
+        const $$createField6_0 = $$createType0;
+        const $$createField10_0 = $$createType2;
+        const $$createField11_0 = $$createType0;
+        const $$createField12_0 = $$createType4;
+        const $$createField15_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField6_0($$parsedSource["tags"]);
+        }
+        if ("lorebook" in $$parsedSource) {
+            $$parsedSource["lorebook"] = $$createField10_0($$parsedSource["lorebook"]);
+        }
+        if ("gallery_assets" in $$parsedSource) {
+            $$parsedSource["gallery_assets"] = $$createField11_0($$parsedSource["gallery_assets"]);
+        }
+        if ("imports" in $$parsedSource) {
+            $$parsedSource["imports"] = $$createField12_0($$parsedSource["imports"]);
+        }
+        if ("ardia_receipt" in $$parsedSource) {
+            $$parsedSource["ardia_receipt"] = $$createField15_0($$parsedSource["ardia_receipt"]);
+        }
+        return new DuplicateCardSide(/** @type {Partial<DuplicateCardSide>} */($$parsedSource));
+    }
+}
+
+export class DuplicateComparison {
+    /**
+     * Creates a new DuplicateComparison instance.
+     * @param {Partial<DuplicateComparison>} [$$source = {}] - The source object to create the DuplicateComparison.
+     */
+    constructor($$source = {}) {
+        if (!("card_a" in $$source)) {
+            /**
+             * @member
+             * @type {DuplicateCardSide}
+             */
+            this["card_a"] = (new DuplicateCardSide());
+        }
+        if (!("card_b" in $$source)) {
+            /**
+             * @member
+             * @type {DuplicateCardSide}
+             */
+            this["card_b"] = (new DuplicateCardSide());
+        }
+        if (!("classification" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["classification"] = "";
+        }
+        if (!("match_reason" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["match_reason"] = "";
+        }
+        if (!("cover_equal" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["cover_equal"] = false;
+        }
+        if (!("document_equal" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["document_equal"] = false;
+        }
+        if (!("tags_only_difference" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["tags_only_difference"] = false;
+        }
+        if (!("identical_fields" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["identical_fields"] = [];
+        }
+        if (!("document_diffs" in $$source)) {
+            /**
+             * @member
+             * @type {DuplicateFieldDiff[]}
+             */
+            this["document_diffs"] = [];
+        }
+        if (!("metadata_conflict" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["metadata_conflict"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["metadata_note"] = undefined;
+        }
+        if (!("private_note_conflict" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["private_note_conflict"] = false;
+        }
+        if (!("metadata_diffs" in $$source)) {
+            /**
+             * @member
+             * @type {DuplicateFieldDiff[]}
+             */
+            this["metadata_diffs"] = [];
+        }
+        if (!("lorebook_conflict" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["lorebook_conflict"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["lorebook_note"] = undefined;
+        }
+        if (!("ardia_checked" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["ardia_checked"] = false;
+        }
+        if (!("ardia_conflict" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["ardia_conflict"] = false;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["ardia_note"] = undefined;
+        }
+        if (!("gallery_shared" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["gallery_shared"] = [];
+        }
+        if (!("gallery_only_a" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["gallery_only_a"] = [];
+        }
+        if (!("gallery_only_b" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["gallery_only_b"] = [];
+        }
+        if (!("shared_originals" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["shared_originals"] = [];
+        }
+        if (!("provenance_note" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["provenance_note"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["lossy_or_ambiguous"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateComparison instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateComparison}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType7;
+        const $$createField1_0 = $$createType7;
+        const $$createField7_0 = $$createType0;
+        const $$createField8_0 = $$createType9;
+        const $$createField12_0 = $$createType9;
+        const $$createField18_0 = $$createType0;
+        const $$createField19_0 = $$createType0;
+        const $$createField20_0 = $$createType0;
+        const $$createField21_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("card_a" in $$parsedSource) {
+            $$parsedSource["card_a"] = $$createField0_0($$parsedSource["card_a"]);
+        }
+        if ("card_b" in $$parsedSource) {
+            $$parsedSource["card_b"] = $$createField1_0($$parsedSource["card_b"]);
+        }
+        if ("identical_fields" in $$parsedSource) {
+            $$parsedSource["identical_fields"] = $$createField7_0($$parsedSource["identical_fields"]);
+        }
+        if ("document_diffs" in $$parsedSource) {
+            $$parsedSource["document_diffs"] = $$createField8_0($$parsedSource["document_diffs"]);
+        }
+        if ("metadata_diffs" in $$parsedSource) {
+            $$parsedSource["metadata_diffs"] = $$createField12_0($$parsedSource["metadata_diffs"]);
+        }
+        if ("gallery_shared" in $$parsedSource) {
+            $$parsedSource["gallery_shared"] = $$createField18_0($$parsedSource["gallery_shared"]);
+        }
+        if ("gallery_only_a" in $$parsedSource) {
+            $$parsedSource["gallery_only_a"] = $$createField19_0($$parsedSource["gallery_only_a"]);
+        }
+        if ("gallery_only_b" in $$parsedSource) {
+            $$parsedSource["gallery_only_b"] = $$createField20_0($$parsedSource["gallery_only_b"]);
+        }
+        if ("shared_originals" in $$parsedSource) {
+            $$parsedSource["shared_originals"] = $$createField21_0($$parsedSource["shared_originals"]);
+        }
+        return new DuplicateComparison(/** @type {Partial<DuplicateComparison>} */($$parsedSource));
+    }
+}
+
+export class DuplicateFieldDiff {
+    /**
+     * Creates a new DuplicateFieldDiff instance.
+     * @param {Partial<DuplicateFieldDiff>} [$$source = {}] - The source object to create the DuplicateFieldDiff.
+     */
+    constructor($$source = {}) {
+        if (!("label" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["label"] = "";
+        }
+        if (!("value_a" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["value_a"] = "";
+        }
+        if (!("value_b" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["value_b"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["raw"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateFieldDiff instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateFieldDiff}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DuplicateFieldDiff(/** @type {Partial<DuplicateFieldDiff>} */($$parsedSource));
+    }
+}
+
+export class DuplicateImport {
+    /**
+     * Creates a new DuplicateImport instance.
+     * @param {Partial<DuplicateImport>} [$$source = {}] - The source object to create the DuplicateImport.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (!("asset" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["asset"] = "";
+        }
+        if (!("imported_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["imported_at"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["site"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["url"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["remote_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["filename"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["lorebook_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["lorebook_revision"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateImport instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateImport}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DuplicateImport(/** @type {Partial<DuplicateImport>} */($$parsedSource));
+    }
+}
+
+export class DuplicateLorebook {
+    /**
+     * Creates a new DuplicateLorebook instance.
+     * @param {Partial<DuplicateLorebook>} [$$source = {}] - The source object to create the DuplicateLorebook.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["title"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["pinned_revision"] = undefined;
+        }
+        if (!("revision" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["revision"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["error"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateLorebook instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateLorebook}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new DuplicateLorebook(/** @type {Partial<DuplicateLorebook>} */($$parsedSource));
+    }
+}
+
+export class DuplicateScanResult {
+    /**
+     * Creates a new DuplicateScanResult instance.
+     * @param {Partial<DuplicateScanResult>} [$$source = {}] - The source object to create the DuplicateScanResult.
+     */
+    constructor($$source = {}) {
+        if (!("groups" in $$source)) {
+            /**
+             * @member
+             * @type {store$0.DuplicateGroup[]}
+             */
+            this["groups"] = [];
+        }
+        if (!("duplicate_review_supported" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["duplicate_review_supported"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateScanResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateScanResult}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType11;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("groups" in $$parsedSource) {
+            $$parsedSource["groups"] = $$createField0_0($$parsedSource["groups"]);
+        }
+        return new DuplicateScanResult(/** @type {Partial<DuplicateScanResult>} */($$parsedSource));
+    }
+}
+
 export class FileImportResult {
     /**
      * Creates a new FileImportResult instance.
@@ -113,7 +775,7 @@ export class LorebookDraft {
      * @returns {LorebookDraft}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType1;
+        const $$createField5_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin" in $$parsedSource) {
             $$parsedSource["origin"] = $$createField5_0($$parsedSource["origin"]);
@@ -184,7 +846,7 @@ export class LorebookEntryEdit {
      * @returns {LorebookEntryEdit}
      */
     static createFrom($$source = {}) {
-        const $$createField3_0 = $$createType3;
+        const $$createField3_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("keys" in $$parsedSource) {
             $$parsedSource["keys"] = $$createField3_0($$parsedSource["keys"]);
@@ -194,7 +856,18 @@ export class LorebookEntryEdit {
 }
 
 // Private type creation functions
-const $$createType0 = store$0.LorebookOrigin.createFrom;
-const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = $Create.Array($Create.Any);
-const $$createType3 = $Create.Nullable($$createType2);
+const $$createType0 = $Create.Array($Create.Any);
+const $$createType1 = DuplicateLorebook.createFrom;
+const $$createType2 = $Create.Nullable($$createType1);
+const $$createType3 = DuplicateImport.createFrom;
+const $$createType4 = $Create.Array($$createType3);
+const $$createType5 = DuplicateArdiaReceipt.createFrom;
+const $$createType6 = $Create.Nullable($$createType5);
+const $$createType7 = DuplicateCardSide.createFrom;
+const $$createType8 = DuplicateFieldDiff.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = store$0.DuplicateGroup.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = store$0.LorebookOrigin.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = $Create.Nullable($$createType0);

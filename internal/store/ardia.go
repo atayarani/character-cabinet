@@ -122,3 +122,13 @@ func (s *Store) GetArdiaReceipt(ctx context.Context, sourceID string) (ArdiaRece
 	receipt.Metadata = json.RawMessage(metadata)
 	return receipt, missing(err, "Ardia copy receipt")
 }
+
+func (s *Store) GetArdiaReceiptByCard(ctx context.Context, cardID string) (ArdiaReceipt, error) {
+	var receipt ArdiaReceipt
+	var metadata string
+	err := s.db.QueryRowContext(ctx, `
+		SELECT source_id, card_id, metadata, copied_at FROM ardia_copies WHERE card_id = ?
+	`, cardID).Scan(&receipt.SourceID, &receipt.CardID, &metadata, &receipt.CopiedAt)
+	receipt.Metadata = json.RawMessage(metadata)
+	return receipt, missing(err, "Ardia copy receipt")
+}

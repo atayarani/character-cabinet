@@ -8,6 +8,13 @@ export {
 };
 
 export {
+    DuplicateArdiaReceipt,
+    DuplicateCardSide,
+    DuplicateComparison,
+    DuplicateFieldDiff,
+    DuplicateImport,
+    DuplicateLorebook,
+    DuplicateScanResult,
     FileImportResult,
     LorebookDraft,
     LorebookEntryEdit

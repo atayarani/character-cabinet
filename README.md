@@ -262,6 +262,25 @@ The first index can take several minutes. Matches appear as cards are indexed. T
 
 The companion stores a private, rebuildable `concept-vectors.json` beside the library database. It does not change the database schema. Library backups do not include this cache. To disable indexing, remove the model option from the companion configuration.
 
+### Review duplicates
+
+Select **Review duplicates** in the desktop library toolbar to scan the library on demand. This workspace is read-only. It does not merge, edit, or delete cards, and it does not change import duplicate detection or recommendations.
+
+The scan compares complete working card documents inside a read-only SQLite snapshot. It uses two passes so it keeps only SHA-256 keys in memory for unique cards before re-reading candidate groups to verify exact equality.
+
+| Classification | Criteria |
+|---|---|
+| Exact duplicate | Identical complete working documents (including tags) and identical cover asset bytes. |
+| Near-duplicate | Identical working documents except for tags, or identical documents with different cover asset bytes. |
+| Excluded | Cards with different character text, greetings, prompts, versions, extensions, or other non-tag fields. |
+
+- Summary counts show duplicate groups, cards involved, redundant cards, exact pairs, near-duplicate pairs, and groups with metadata or lorebook conflicts.
+- Select any group (or use Up and Down arrow keys) to open a side-by-side comparison. For groups with three or more cards, use **Card A**, **Card B**, and **Swap** to compare any pair.
+- Identical fields are listed once instead of repeating their text. Differences appear side by side, including unique normalized tags, cover asset hashes, private notes, metadata keys, lorebook links and pinning modes, gallery images, import receipts, and legacy Ardia migration receipts.
+- Missing import provenance never implies identical original files. Visually similar covers can still have different asset hashes. Matching cards can still conflict in notes, lorebooks, or migration receipts.
+- **Skip** hides a group for the current review session only. **Show skipped** reveals skipped groups. **Cancel**, **← Library**, or Escape returns to the library with the previous search, tag filters, sort order, page, and scroll position. **Rescan** refreshes the scan and resets skipped groups.
+- **Compatibility and limits:** Requires a companion that serves `GET /v1/duplicate-cards`. Restart older companions with the current build. Legacy Ardia migration receipt checks require `duplicate_review: 1` in `GET /v1/health`. Scans return HTTP 413 without partial results above 32 MiB of working/retained memory, 256 MiB of streamed card data, 100,000 pairs, or 16 MiB of JSON response. Ambiguous repeated JSON keys and invalid Unicode fall back to conservative raw comparisons.
+
 ### Tag search source
 
 Update [tagsearch.js](cmd/cabinet-desktop/web/tagsearch.js) here first. Copy the same file to `../character-cabinet-extension/extension/tagsearch.js`. Use `cmp` to check that both files match.
@@ -295,7 +314,8 @@ JSON requests use `Content-Type: application/json`. Asset upload and retrieval a
 | `POST /v1/imports/{id}/lorebooks` | Attach a lorebook to one PNG/APNG import with `{id, pinned_revision?}`. Omitting the revision snapshots the latest at attach time. |
 | `POST /v1/cards` | Create a working card with `{document, cover_asset?, metadata?}`. The metadata object can hold private app fields and is not part of the card document. |
 | `GET /v1/cards` | List lightweight card summaries with a `tags` array from each working card document. The array contains only nonblank strings in document order, or `[]` if none exist. The list does not include card documents or private metadata. |
-| `GET /v1/duplicate-cards` | Scan all working cards on demand. Returns groups of card IDs and pairwise `exact` or `near` classifications, plus `metadata_conflict` and `lorebook_conflict` flags. Exact pairs have identical complete documents and cover assets. Near pairs differ only in tags or covers. The scan does not paginate, modify cards, or change import duplicate detection. It returns 413 without partial results above 100,000 pairs or 32 MiB of accounted scan data. Ambiguous repeated `data` or `tags` keys and invalid Unicode can prevent a near match. Results can become stale after library changes. |
+| `GET /v1/duplicate-cards` | Scan all working cards on demand in a read-only snapshot. Returns groups of card IDs and pairwise `exact` or `near` classifications, plus `metadata_conflict` and `lorebook_conflict` flags. Exact pairs have identical complete documents and cover assets. Near pairs differ only in tags or covers. The scan does not paginate, modify cards, or change import duplicate detection. It returns 413 without partial results above 32 MiB of working/retained memory, 256 MiB of streamed card data, 100,000 pairs, or 16 MiB of JSON response. Ambiguous repeated `data` or `tags` keys and invalid Unicode can prevent a near match. Results can become stale after library changes. |
+| `GET /v1/cards/{id}/ardia-receipt` | Read the legacy Ardia copy receipt (`source_id`, `card_id`, `metadata`, `copied_at`) linked to a card ID, omitting `payload_sha256`. Returns 404 when no receipt exists. Health reports `duplicate_review: 1` when supported. |
 | `GET /v1/cards/{id}/concepts` | Returns up to 24 indexed card summaries in text-similarity order. Returns `[]` if unavailable. The response contains no source text, vectors, or scores. Health reports `similar_concepts: 1` when configured. |
 | `GET /v1/cards/{id}` | Get a card summary, its document, and its resolved lorebook ID and revision. |
 | `PATCH /v1/cards/{id}` | Independently change `document`, `cover_asset`, or `lorebook`. An optional `if_edit_version` from the card read rejects the patch with 409 if the card text or private metadata changed. Use a SHA-256 for the cover, or `null` to clear it. The book link is `{id, pinned_revision?}` (omitting the pin follows the latest), or `null` to detach. Omitted fields stay unchanged. |

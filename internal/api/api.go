@@ -26,7 +26,7 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1}
+		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1}
 		if similarConcepts != nil {
 			health["similar_concepts"] = 1
 		}
@@ -41,6 +41,7 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	mux.HandleFunc("GET /v1/duplicate-cards", s.scanDuplicates)
 	mux.HandleFunc("POST /v1/cards", s.createCard)
 	mux.HandleFunc("GET /v1/cards/{id}", s.getCard)
+	mux.HandleFunc("GET /v1/cards/{id}/ardia-receipt", s.getCardArdiaReceipt)
 	mux.HandleFunc("GET /v1/cards/{id}/concepts", func(w http.ResponseWriter, r *http.Request) {
 		cards := []store.CardSummary{}
 		if similarConcepts != nil {
@@ -411,5 +412,10 @@ func (s server) copyArdiaCard(w http.ResponseWriter, r *http.Request) {
 
 func (s server) getArdiaReceipt(w http.ResponseWriter, r *http.Request) {
 	receipt, err := s.store.GetArdiaReceipt(r.Context(), r.PathValue("id"))
+	reply(w, http.StatusOK, receipt, err)
+}
+
+func (s server) getCardArdiaReceipt(w http.ResponseWriter, r *http.Request) {
+	receipt, err := s.store.GetArdiaReceiptByCard(r.Context(), r.PathValue("id"))
 	reply(w, http.StatusOK, receipt, err)
 }

@@ -55,8 +55,8 @@ func TestPairingAndOrigin(t *testing.T) {
 	if p.Code != 204 || p.Header().Get("Access-Control-Allow-Origin") != origin {
 		t.Fatalf("unexpected extension preflight: %d %v", p.Code, p.Header())
 	}
-	if got := request(h, "GET", "/v1/health", token, "", "", ""); got.Code != 200 {
-		t.Fatalf("expected paired local command, got %d", got.Code)
+	if got := request(h, "GET", "/v1/health", token, "", "", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"duplicate_review":1`) {
+		t.Fatalf("expected paired local command with duplicate_review capability, got %d %s", got.Code, got.Body)
 	}
 	r := httptest.NewRequest("GET", "http://unexpected.test/v1/health", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -96,6 +96,37 @@ func TestDuplicateScanEndpoint(t *testing.T) {
 	}
 	if got := request(h, "GET", "/v1/duplicate-cards", token, "https://invalid.example", "", ""); got.Code != http.StatusForbidden {
 		t.Fatalf("unexpected origin: got %d", got.Code)
+	}
+	if got := request(h, "GET", "/v1/cards/missing/ardia-receipt", "", "", "", ""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated ardia receipt: got %d", got.Code)
+	}
+	if got := request(h, "GET", "/v1/cards/missing/ardia-receipt", token, "https://invalid.example", "", ""); got.Code != http.StatusForbidden {
+		t.Fatalf("unexpected origin on ardia receipt: got %d", got.Code)
+	}
+	if got := request(h, "GET", "/v1/cards/missing/ardia-receipt", token, "", "", ""); got.Code != http.StatusNotFound {
+		t.Fatalf("missing ardia receipt: got %d", got.Code)
+	}
+}
+
+func TestCardArdiaReceiptEndpoint(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	h := New(db, host, origin, token, nil)
+	res, err := db.CopyArdiaCard(t.Context(), "src-1", store.ArdiaCardCopy{
+		Document:   json.RawMessage(`{"name":"Legacy"}`),
+		ImportedAt: 1700000000000,
+		UpdatedAt:  1700000000000,
+		Metadata:   json.RawMessage(`{"privateNote":"kept"}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := request(h, "GET", "/v1/cards/"+res.CardID+"/ardia-receipt", token, "", "", "")
+	if got.Code != http.StatusOK || strings.Contains(got.Body.String(), "payload_sha256") || !strings.Contains(got.Body.String(), `"source_id":"src-1"`) {
+		t.Fatalf("unexpected ardia receipt response: %d %s", got.Code, got.Body)
 	}
 }
 
