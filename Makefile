@@ -8,7 +8,7 @@ export BACKUP
 
 desktop_app := /Applications/Character Cabinet.app
 
-.PHONY: help ci check build start restart stop install logs backup restore update-desktop
+.PHONY: help ci check build setup start status restart stop install logs backup restore update-desktop
 help:
 	@printf '%s\n' 'Usage: make <target>' '' 'Targets:' \
 		'  help                            Show this help.' \
@@ -16,8 +16,10 @@ help:
 		'  check                           Run the Go, web, and desktop updater checks.' \
 		'  build                           Build a signed app and companion in a DMG under dist/.' \
 		'  update-desktop                  Rebuild and replace the desktop app in /Applications. Quit the app first.' \
-		'  install                         Install and start the companion LaunchAgent.' \
+		'  setup                           Install the LaunchAgent without starting the companion.' \
+		'  install                         Run setup and start (legacy shortcut).' \
 		'  start                           Start the companion.' \
+		'  status                          Show the companion status.' \
 		'  restart                         Restart the running companion.' \
 		'  stop                            Stop the companion.' \
 		'  logs [LOG_ARGS="-n 200 -F"]      Show the companion log.' \
@@ -40,7 +42,10 @@ build:
 	bash scripts/build-dmg.sh
 
 start:
-	launchctl bootstrap "$(domain)" "$(plist)"
+	@if ! launchctl print "$(service)" >/dev/null 2>&1; then launchctl bootstrap "$(domain)" "$(plist)"; fi
+
+status:
+	launchctl print "$(service)"
 
 restart:
 	launchctl kill SIGTERM "$(service)"
@@ -48,13 +53,13 @@ restart:
 stop:
 	launchctl bootout "$(service)"
 
-install:
+setup:
 	plutil -lint "$(source_plist)"
 	mkdir -p "$(dir $(plist))"
 	install -m 600 "$(source_plist)" "$(plist)"
-	@if ! launchctl print "$(service)" >/dev/null 2>&1; then \
-		$(MAKE) start; \
-	fi
+
+install: setup
+	$(MAKE) start
 
 update-desktop:
 	@set -eu; \

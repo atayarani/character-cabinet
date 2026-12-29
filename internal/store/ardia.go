@@ -68,6 +68,7 @@ func (s *Store) CopyArdiaCard(ctx context.Context, sourceID string, copy ArdiaCa
 			if destination == nil || previous != fingerprint {
 				return fmt.Errorf("%w: this source card was already copied with different data or was deleted in the app", ErrConflict)
 			}
+			result.CardID = *destination
 			result.Status = "already_copied"
 			return nil
 		}

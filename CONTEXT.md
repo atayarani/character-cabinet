@@ -59,7 +59,7 @@ The [companion entry](cmd/ccm-companion/main.go#L62) binds numeric IPv4 loopback
 
 The [Makefile](Makefile) owns command wiring for this Mac. The [runbook](README.md#macos-companion-operations) owns operational paths and instructions. The staged LaunchAgent, service binary, and logs live outside this workspace.
 
-- `make install`, `make start`, `make restart`, and `make stop` control the LaunchAgent. `make logs` passes `LOG_ARGS` to `tail`.
+- `make setup` installs the LaunchAgent without loading it. `make start`, `make status`, `make restart`, and `make stop` control it. `make logs` passes `LOG_ARGS` to `tail`.
 - [Backup](cmd/ccm-companion/backup.go#L61) snapshots SQLite before copying checked assets. [Restore](cmd/ccm-companion/backup.go#L94) checks the snapshot before replacing the library and keeps the previous directory.
 - The [disposable test](cmd/ccm-companion/backup_test.go) does not need the LaunchAgent or the live library. Confirm approval before running either command on live data.
 

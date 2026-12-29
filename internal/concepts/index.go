@@ -297,14 +297,7 @@ func (i *Index) refresh(ctx context.Context, vectors map[string][]float32, embed
 			more = true
 			continue
 		}
-		tags := make([]string, 0, len(card.Tags))
-		for _, tag := range card.Tags {
-			tags = append(tags, normalize(tag))
-		}
-		slices.Sort(tags)
-		copyKey, _ := json.Marshal(append([]string{normalize(card.Title)}, slices.Compact(tags)...))
-		card.Tags = []string{} // Do not return tags as reasons for text matches.
-		next = append(next, entry{card.CardSummary, key, raw, string(copyKey), vector})
+		next = append(next, entry{card.CardSummary, key, raw, duplicateKey(card.CardSummary), vector})
 	}
 	for key := range vectors {
 		if !needed[key] {
@@ -318,11 +311,45 @@ func (i *Index) refresh(ctx context.Context, vectors map[string][]float32, embed
 	return more, dirty, err
 }
 
+func duplicateKey(card store.CardSummary) string {
+	tags := make([]string, 0, len(card.Tags))
+	for _, tag := range card.Tags {
+		tags = append(tags, normalize(tag))
+	}
+	slices.Sort(tags)
+	key, _ := json.Marshal(append([]string{normalize(card.Title)}, slices.Compact(tags)...))
+	return string(key)
+}
+
 func (i *Index) Similar(id string) []store.CardSummary {
 	out := []store.CardSummary{}
 	i.mu.RLock()
-	cards := i.cards
+	indexed := i.cards
 	i.mu.RUnlock()
+	sources, err := i.db.ConceptSources(context.Background())
+	if err != nil {
+		return out
+	}
+	current := make(map[string]store.ConceptSource, len(sources))
+	for _, card := range sources {
+		current[card.ID] = card
+	}
+	cards := make([]entry, 0, len(indexed))
+	for _, e := range indexed {
+		card, ok := current[e.card.ID]
+		if !ok {
+			continue
+		}
+		text, raw := input(card)
+		if text == "" || hash(text) != e.textKey {
+			continue
+		}
+		e.rawKey = raw
+		e.duplicate = duplicateKey(card.CardSummary)
+		e.card = card.CardSummary
+		e.card.Tags = []string{} // Do not return tags as reasons for text matches.
+		cards = append(cards, e)
+	}
 	pos := slices.IndexFunc(cards, func(e entry) bool { return e.card.ID == id })
 	if pos < 0 {
 		return out

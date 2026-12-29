@@ -218,6 +218,13 @@ export class DuplicateComparison {
      * @param {Partial<DuplicateComparison>} [$$source = {}] - The source object to create the DuplicateComparison.
      */
     constructor($$source = {}) {
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["state_token"] = undefined;
+        }
         if (!("card_a" in $$source)) {
             /**
              * @member
@@ -396,42 +403,42 @@ export class DuplicateComparison {
      * @returns {DuplicateComparison}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType7;
         const $$createField1_0 = $$createType7;
-        const $$createField7_0 = $$createType0;
-        const $$createField8_0 = $$createType9;
-        const $$createField12_0 = $$createType9;
-        const $$createField18_0 = $$createType0;
+        const $$createField2_0 = $$createType7;
+        const $$createField8_0 = $$createType0;
+        const $$createField9_0 = $$createType9;
+        const $$createField13_0 = $$createType9;
         const $$createField19_0 = $$createType0;
         const $$createField20_0 = $$createType0;
         const $$createField21_0 = $$createType0;
+        const $$createField22_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("card_a" in $$parsedSource) {
-            $$parsedSource["card_a"] = $$createField0_0($$parsedSource["card_a"]);
+            $$parsedSource["card_a"] = $$createField1_0($$parsedSource["card_a"]);
         }
         if ("card_b" in $$parsedSource) {
-            $$parsedSource["card_b"] = $$createField1_0($$parsedSource["card_b"]);
+            $$parsedSource["card_b"] = $$createField2_0($$parsedSource["card_b"]);
         }
         if ("identical_fields" in $$parsedSource) {
-            $$parsedSource["identical_fields"] = $$createField7_0($$parsedSource["identical_fields"]);
+            $$parsedSource["identical_fields"] = $$createField8_0($$parsedSource["identical_fields"]);
         }
         if ("document_diffs" in $$parsedSource) {
-            $$parsedSource["document_diffs"] = $$createField8_0($$parsedSource["document_diffs"]);
+            $$parsedSource["document_diffs"] = $$createField9_0($$parsedSource["document_diffs"]);
         }
         if ("metadata_diffs" in $$parsedSource) {
-            $$parsedSource["metadata_diffs"] = $$createField12_0($$parsedSource["metadata_diffs"]);
+            $$parsedSource["metadata_diffs"] = $$createField13_0($$parsedSource["metadata_diffs"]);
         }
         if ("gallery_shared" in $$parsedSource) {
-            $$parsedSource["gallery_shared"] = $$createField18_0($$parsedSource["gallery_shared"]);
+            $$parsedSource["gallery_shared"] = $$createField19_0($$parsedSource["gallery_shared"]);
         }
         if ("gallery_only_a" in $$parsedSource) {
-            $$parsedSource["gallery_only_a"] = $$createField19_0($$parsedSource["gallery_only_a"]);
+            $$parsedSource["gallery_only_a"] = $$createField20_0($$parsedSource["gallery_only_a"]);
         }
         if ("gallery_only_b" in $$parsedSource) {
-            $$parsedSource["gallery_only_b"] = $$createField20_0($$parsedSource["gallery_only_b"]);
+            $$parsedSource["gallery_only_b"] = $$createField21_0($$parsedSource["gallery_only_b"]);
         }
         if ("shared_originals" in $$parsedSource) {
-            $$parsedSource["shared_originals"] = $$createField21_0($$parsedSource["shared_originals"]);
+            $$parsedSource["shared_originals"] = $$createField22_0($$parsedSource["shared_originals"]);
         }
         return new DuplicateComparison(/** @type {Partial<DuplicateComparison>} */($$parsedSource));
     }
@@ -652,6 +659,13 @@ export class DuplicateScanResult {
              * @type {boolean}
              */
             this["duplicate_review_supported"] = false;
+        }
+        if (!("duplicate_merge_supported" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["duplicate_merge_supported"] = false;
         }
 
         Object.assign(this, $$source);

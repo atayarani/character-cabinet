@@ -161,3 +161,64 @@ func TestLocalEmbeddingGemma(t *testing.T) {
 		t.Fatalf("paraphrase %.3f did not outrank decoy %.3f", related, unrelated)
 	}
 }
+
+func TestSimilarUsesCurrentSourcesBeforeRefresh(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	create := func(doc string) store.Card {
+		t.Helper()
+		card, err := db.CreateCard(ctx, json.RawMessage(doc), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return card
+	}
+	patch := func(id, doc string) store.Card {
+		t.Helper()
+		card, err := db.PatchCard(ctx, id, store.CardPatch{Document: json.RawMessage(doc)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return card
+	}
+	source := create(`{"name":"Source","description":"Repairs clocks.","tags":["one"]}`)
+	candidate := create(`{"name":"Candidate","description":"Repairs watches."}`)
+	deleted := create(`{"name":"Deleted","description":"Explores oceans."}`)
+	stale := create(`{"name":"Stale","description":"Explores forests."}`)
+	i := New(db, t.TempDir(), "", "")
+	_, _, err = i.refresh(ctx, make(map[string][]float32), func(context.Context, string) ([]float32, error) {
+		v := make([]float32, dimensions)
+		v[0] = 1
+		return v, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := patch(candidate.ID, `{"name":"Renamed","description":"Repairs watches.","tags":["new"]}`)
+	patch(stale.ID, `{"name":"Stale","description":"Explores mountains."}`)
+	if err := db.DeleteCard(ctx, deleted.ID); err != nil {
+		t.Fatal(err)
+	}
+	results := i.Similar(source.ID)
+	if len(results) != 1 || results[0].ID != candidate.ID || results[0].Title != updated.Title || len(results[0].Tags) != 0 {
+		t.Fatalf("expected current candidate only: %#v", results)
+	}
+	patch(candidate.ID, `{"name":"Source","description":"Repairs watches.","tags":["one"]}`)
+	if results := i.Similar(source.ID); len(results) != 0 {
+		t.Fatalf("current duplicate was not excluded: %#v", results)
+	}
+	patch(source.ID, `{"name":"Source","description":"Builds airplanes.","tags":["one"]}`)
+	if results := i.Similar(source.ID); len(results) != 0 {
+		t.Fatalf("stale source returned results: %#v", results)
+	}
+	if err := db.DeleteCard(ctx, source.ID); err != nil {
+		t.Fatal(err)
+	}
+	if results := i.Similar(source.ID); len(results) != 0 {
+		t.Fatalf("deleted source returned results: %#v", results)
+	}
+}

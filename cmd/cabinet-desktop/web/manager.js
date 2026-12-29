@@ -808,6 +808,10 @@ $('review-duplicates').addEventListener('click', () => {
   $('library').hidden = true;
   openDuplicates({
     getCards: () => cards,
+    refreshLibrary: async () => {
+      await refresh();
+      if (status.classList.contains('is-error')) throw new Error(status.textContent);
+    },
     onClose: () => {
       $('library').hidden = false;
       $('content-scroll').scrollTop = scroll;

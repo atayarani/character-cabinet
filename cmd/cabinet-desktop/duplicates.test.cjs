@@ -82,6 +82,7 @@ function loadDuplicatesModule(overrides = {}) {
   const { document, $ } = makeDOM();
   const context = vm.createContext({
     document,
+    Desktop: {},
     Intl,
     Map,
     Set,
@@ -222,9 +223,9 @@ test('review workspace handles comparison, 3-card switching, skip, escape, stale
   assert.match(rendered, /changed since the last scan/);
   assert.match(rendered, /Extra/);
   assert.match(rendered, /Identical fields \(not repeated\): Description, Personality/);
-  assert.match(rendered, /read-only/);
+  assert.match(rendered, /Matching cards can still differ/);
   assert.doesNotMatch(rendered, /safe to merge/i);
-  assert.doesNotMatch(read('index.html'), /id="dup-merge"/);
+  assert.equal($('dup-preview-merge').disabled, true);
 
   // Keyboard ArrowDown moves to Tammy group.
   $('dup-groups').dispatch('keydown', { key: 'ArrowDown' });
@@ -301,4 +302,237 @@ test('review workspace shows empty and error states and manager preserves librar
   assert.equal(dom.$('sort').value, 'title');
   assert.equal(vm.runInContext('page', managerCtx), 2);
   assert.equal(dom.$('review-duplicates').focused, true);
+});
+
+
+test('merge preview requires confirmation and invalidates stale choices', async () => {
+  const previews = [];
+  const merges = [];
+  let scans = 0;
+  let refreshed = 0;
+  const comparison = {
+    state_token: 'fresh',
+    card_a: { id: 'a', title: 'A', cover_asset: 'a'.repeat(64), tags: [], imports: [] },
+    card_b: { id: 'b', title: 'B', cover_asset: 'b'.repeat(64), tags: [], imports: [] },
+    classification: 'exact', match_reason: 'Match', cover_equal: false,
+    document_diffs: [], metadata_diffs: [], gallery_shared: [], gallery_only_a: [], gallery_only_b: [], shared_originals: [],
+  };
+  const { $, context } = loadDuplicatesModule({
+    ScanDuplicates: async () => { scans++; return { duplicate_merge_supported: true, groups: scans === 1 ? [{ card_ids: ['a', 'b'], pairs: [] }] : [] }; },
+    CompareDuplicateCards: async () => comparison,
+    Desktop: {
+      PreviewDuplicateMerge: (...args) => new Promise(resolve => previews.push({ args, resolve })),
+      MergeDuplicateCards: async (...args) => { merges.push(args); },
+    },
+  });
+  context.openDuplicates({ refreshLibrary: async () => { refreshed++; } });
+  await flush();
+  await flush();
+  $('dup-preview-merge').dispatch('click');
+  assert.deepEqual(previews[0].args, ['a', 'b', 'a'.repeat(64)]);
+  $('dup-survivor').value = 'b';
+  $('dup-survivor').dispatch('change');
+  previews[0].resolve({ state_token: 'stale', blocked_reasons: [] });
+  await flush();
+  assert.equal($('dup-confirm-merge').disabled, true);
+  $('dup-preview-merge').dispatch('click');
+  previews[1].resolve({ state_token: 'choice-blocked', pair_state_token: 'fresh', blocked_reasons: ['Conflict'], tags: [], gallery_assets: [], import_count: 2, cover_asset: '' });
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /Conflict/);
+  assert.equal($('dup-confirm-merge').disabled, true);
+  $('dup-preview-merge').dispatch('click');
+  previews[2].resolve({ state_token: 'choice-fresh', pair_state_token: 'fresh', blocked_reasons: [], tags: ['tag'], gallery_assets: ['asset'], import_count: 2, cover_asset: 'a'.repeat(64) });
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /tag/);
+  assert.equal($('dup-merge').disabled, true);
+  $('dup-confirm-merge').checked = true;
+  $('dup-confirm-merge').dispatch('change');
+  assert.equal($('dup-merge').disabled, false);
+  $('dup-merge').dispatch('click');
+  await flush();
+  assert.deepEqual(merges[0], ['b', 'a', 'a'.repeat(64), 'choice-fresh']);
+  assert.equal(refreshed, 1);
+  assert.equal(scans, 2);
+});
+
+
+test('old companions cannot preview a merge even when desktop methods exist', async () => {
+  let previews = 0;
+  const { $, context } = loadDuplicatesModule({
+    ScanDuplicates: async () => ({ duplicate_merge_supported: false, groups: [{ card_ids: ['a', 'b'], pairs: [] }] }),
+    CompareDuplicateCards: async () => ({
+      card_a: { id: 'a', title: 'A', tags: [], imports: [] },
+      card_b: { id: 'b', title: 'B', tags: [], imports: [] },
+      classification: 'exact', match_reason: 'Match', cover_equal: true,
+      document_diffs: [], metadata_diffs: [], gallery_shared: [], gallery_only_a: [], gallery_only_b: [], shared_originals: [],
+    }),
+    Desktop: {
+      PreviewDuplicateMerge: async () => { previews++; },
+      MergeDuplicateCards: async () => {},
+    },
+  });
+  context.openDuplicates();
+  await flush();
+  await flush();
+  assert.equal($('dup-preview-merge').disabled, true);
+  assert.equal($('dup-merge').disabled, true);
+  assert.match($('dup-merge-status').textContent, /companion does not support duplicate merge/);
+  $('dup-preview-merge').dispatch('click');
+  assert.equal(previews, 0);
+});
+
+
+test('merge offers only valid covers and shows authoritative lorebook preview', async () => {
+  const coverA = 'a'.repeat(64);
+  const coverB = 'b'.repeat(64);
+  const comparison = {
+    state_token: 'token',
+    card_a: { id: 'a', title: 'A', cover_asset: coverA, tags: [], imports: [], lorebook: { id: 'old', pinned_revision: 1, revision: 1 } },
+    card_b: { id: 'b', title: 'B', cover_asset: coverB, tags: [], imports: [] },
+    classification: 'exact', match_reason: 'Match', cover_equal: false,
+    document_diffs: [], metadata_diffs: [], gallery_shared: [], gallery_only_a: [], gallery_only_b: [], shared_originals: [],
+  };
+  let preview = { state_token: 'choice-token', pair_state_token: 'token', blocked_reasons: [], tags: [], gallery_assets: [], import_count: 0, lorebook: { id: 'authoritative', pinned_revision: 3, revision: 3 } };
+  const requests = [];
+  const { $, context } = loadDuplicatesModule({
+    ScanDuplicates: async () => ({ duplicate_merge_supported: true, groups: [{ card_ids: ['a', 'b'], pairs: [] }] }),
+    CompareDuplicateCards: async () => comparison,
+    Desktop: {
+      PreviewDuplicateMerge: async (...args) => { requests.push(args); return preview; },
+      MergeDuplicateCards: async () => {},
+    },
+  });
+  context.openDuplicates();
+  await flush();
+  await flush();
+  assert.deepEqual($('dup-cover').children.map(option => option.value), [coverA, coverB]);
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /authoritative/);
+  assert.match(collectText($('dup-merge-preview')), /Pinned to revision 3 · Resolved revision 3/);
+  assert.doesNotMatch(collectText($('dup-merge-preview')), /old/);
+
+  comparison.card_a.cover_asset = '';
+  $('dup-swap').dispatch('click');
+  await flush();
+  assert.deepEqual($('dup-cover').children.map(option => option.value), [coverB]);
+  assert.equal($('dup-cover').value, coverB);
+  preview = { ...preview, lorebook: { id: 'latest', revision: 7 } };
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.equal(requests.at(-1)[2], coverB);
+  assert.match(collectText($('dup-merge-preview')), /Follows latest · Resolved revision 7/);
+
+  comparison.card_b.cover_asset = '';
+  $('dup-swap').dispatch('click');
+  await flush();
+  assert.deepEqual($('dup-cover').children.map(option => option.value), ['']);
+  preview = { ...preview, lorebook: null };
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /Resulting lorebook\s+None/);
+});
+
+
+test('merge requires a matching pair token and a separate choice token', async () => {
+  let comparisonToken = 'before';
+  let previewToken = 'after';
+  let mergeCalls = 0;
+  let choiceToken = 'choice-token';
+  const { $, context } = loadDuplicatesModule({
+    ScanDuplicates: async () => ({ duplicate_merge_supported: true, groups: [{ card_ids: ['a', 'b'], pairs: [] }] }),
+    CompareDuplicateCards: async () => ({
+      state_token: comparisonToken,
+      card_a: { id: 'a', title: 'A', tags: [], imports: [] },
+      card_b: { id: 'b', title: 'B', tags: [], imports: [] },
+      classification: 'exact', match_reason: 'Match', cover_equal: true,
+      document_diffs: [], metadata_diffs: [], gallery_shared: [], gallery_only_a: [], gallery_only_b: [], shared_originals: [],
+    }),
+    Desktop: {
+      PreviewDuplicateMerge: async () => ({ state_token: choiceToken, pair_state_token: previewToken, blocked_reasons: [], tags: [], gallery_assets: [], import_count: 0 }),
+      MergeDuplicateCards: async () => { mergeCalls++; },
+    },
+  });
+  context.openDuplicates();
+  await flush();
+  await flush();
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match($('dup-merge-status').textContent, /Rescan or compare/);
+  assert.equal($('dup-confirm-merge').disabled, true);
+  assert.equal($('dup-merge').disabled, true);
+  $('dup-confirm-merge').checked = true;
+  $('dup-merge').dispatch('click');
+  assert.equal(mergeCalls, 0);
+
+  comparisonToken = 'after';
+  $('dup-swap').dispatch('click');
+  await flush();
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.equal($('dup-confirm-merge').disabled, false);
+
+  choiceToken = '';
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.equal($('dup-confirm-merge').disabled, true);
+  assert.match($('dup-merge-status').textContent, /blocked/);
+
+  choiceToken = 'choice-token';
+  previewToken = '';
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.equal($('dup-confirm-merge').disabled, true);
+  assert.match($('dup-merge-status').textContent, /no state token/);
+
+  comparisonToken = '';
+  previewToken = '';
+  $('dup-swap').dispatch('click');
+  await flush();
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.equal($('dup-confirm-merge').disabled, true);
+  assert.match($('dup-merge-status').textContent, /no state token/);
+});
+
+
+test('merge preview shows resulting tag count and unique additions for the selected survivor', async () => {
+  let previewToken = 'stale';
+  let tags = ['Ｆａｎｔａｓｙ', ' Shared ', 'NEW', 'new', '  ', 'Gamma'];
+  const { $, context } = loadDuplicatesModule({
+    ScanDuplicates: async () => ({ duplicate_merge_supported: true, groups: [{ card_ids: ['a', 'b'], pairs: [] }] }),
+    CompareDuplicateCards: async () => ({
+      state_token: 'current',
+      card_a: { id: 'a', title: 'A', tags: ['fantasy', 'shared'], imports: [] },
+      card_b: { id: 'b', title: 'B', tags: ['new', 'Gamma'], imports: [] },
+      classification: 'near', match_reason: 'Match', cover_equal: true,
+      document_diffs: [], metadata_diffs: [], gallery_shared: [], gallery_only_a: [], gallery_only_b: [], shared_originals: [],
+    }),
+    Desktop: {
+      PreviewDuplicateMerge: async () => ({ state_token: 'choice-token', pair_state_token: previewToken, blocked_reasons: [], tags, gallery_assets: [], import_count: 0 }),
+      MergeDuplicateCards: async () => {},
+    },
+  });
+  context.openDuplicates();
+  await flush();
+  await flush();
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /Resulting tags \(6\)/);
+  assert.doesNotMatch(collectText($('dup-merge-preview')), /Tags added to survivor/);
+  previewToken = 'current';
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /Tags added to survivor \(2\): Gamma, NEW/);
+  $('dup-survivor').value = 'b';
+  $('dup-survivor').dispatch('change');
+  assert.equal($('dup-merge-preview').hidden, true);
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /Tags added to survivor \(2\): Ｆａｎｔａｓｙ, Shared/);
+  tags = [];
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  assert.match(collectText($('dup-merge-preview')), /Resulting tags \(0\): None/);
+  assert.match(collectText($('dup-merge-preview')), /Tags added to survivor \(0\): None/);
 });

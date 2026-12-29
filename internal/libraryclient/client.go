@@ -41,6 +41,7 @@ type Client struct {
 	token           string
 	libraryID       string
 	duplicateReview bool
+	duplicateMerge  bool
 }
 
 type HTTPError struct {
@@ -76,6 +77,7 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 	var health struct {
 		Version         int `json:"api_version"`
 		DuplicateReview int `json:"duplicate_review"`
+		DuplicateMerge  int `json:"duplicate_merge"`
 	}
 	id := res.Header.Get(libraryHeader)
 	if err := readJSON(res.Body, &health); err != nil {
@@ -86,12 +88,15 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 	}
 	c.libraryID = id
 	c.duplicateReview = health.DuplicateReview == 1
+	c.duplicateMerge = health.DuplicateMerge == 1
 	return c, nil
 }
 
 func (c *Client) LibraryID() string { return c.libraryID }
 
 func (c *Client) SupportsDuplicateReview() bool { return c.duplicateReview }
+
+func (c *Client) SupportsDuplicateMerge() bool { return c.duplicateMerge }
 
 func (c *Client) request(ctx context.Context, method, path, mediaType string, body io.Reader) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)

@@ -352,7 +352,7 @@
     <header class="toolbar dup-bar">
       <button class="ccm-btn ccm-btn--secondary" id="dup-back" type="button">← Library</button>
       <h1>Review duplicates</h1>
-      <span class="dup-badge" id="dup-mode">Read-only review</span>
+      <span class="dup-badge" id="dup-mode">Review and merge</span>
       <button class="ccm-btn ccm-btn--secondary" id="dup-show-skipped" type="button" hidden></button>
       <button class="ccm-btn ccm-btn--secondary" id="dup-rescan" type="button">Rescan</button>
     </header>
@@ -385,6 +385,17 @@
           </div>
         </div>
         <p class="dup-status" id="dup-compare-status" role="status" hidden></p>
+        <section class="dup-section" id="dup-merge-controls" hidden>
+          <h3>Merge cards</h3>
+          <p>The other card will be removed. Review the preview before you merge.</p>
+          <label class="dup-select-label">Keep card <select class="ccm-select" id="dup-survivor"></select></label>
+          <label class="dup-select-label">Cover <select class="ccm-select" id="dup-cover"></select></label>
+          <button class="ccm-btn ccm-btn--secondary" id="dup-preview-merge" type="button">Preview merge</button>
+          <p id="dup-merge-status" role="status" hidden></p>
+          <div id="dup-merge-preview" hidden></div>
+          <label><input id="dup-confirm-merge" type="checkbox" disabled> I understand that the other card will be removed.</label>
+          <button class="ccm-btn ccm-btn--secondary" id="dup-merge" type="button" disabled>Merge cards</button>
+        </section>
         <div class="dup-comparison" id="dup-comparison" hidden></div>
       </section>
     </div>

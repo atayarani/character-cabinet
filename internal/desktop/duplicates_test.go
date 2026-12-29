@@ -263,7 +263,7 @@ func TestDuplicateReviewScenariosAndReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mixedNear.Classification != "near" || !mixedNear.LorebookConflict || !strings.Contains(mixedNear.LorebookNote, "Only one card") {
+	if mixedNear.Classification != "near" || mixedNear.LorebookConflict || !strings.Contains(mixedNear.LorebookNote, "Only one card") {
 		t.Fatalf("mixed near pair: %+v", mixedNear)
 	}
 	if !mixedNear.MetadataConflict || !mixedNear.PrivateNoteConflict || mixedNear.CardB.PrivateNote != "   " || len(mixedNear.MetadataDiffs) != 1 || mixedNear.MetadataDiffs[0].Label != "large" {
@@ -278,7 +278,7 @@ func TestDuplicateReviewScenariosAndReadOnly(t *testing.T) {
 	if ardiaCmp.Classification != "near" || !ardiaCmp.DocumentEqual || ardiaCmp.CoverEqual {
 		t.Fatalf("ardia classification: %+v", ardiaCmp)
 	}
-	if !ardiaCmp.ArdiaChecked || !ardiaCmp.ArdiaConflict || ardiaCmp.CardA.ArdiaReceipt == nil || !ardiaCmp.CardA.ArdiaReceipt.MetadataChanged {
+	if !ardiaCmp.ArdiaChecked || ardiaCmp.ArdiaConflict || ardiaCmp.CardA.ArdiaReceipt == nil || !ardiaCmp.CardA.ArdiaReceipt.MetadataChanged {
 		t.Fatalf("ardia receipt mismatch: %+v", ardiaCmp)
 	}
 	if !strings.Contains(ardiaCmp.ProvenanceNote, "Neither card") {

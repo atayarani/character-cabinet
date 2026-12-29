@@ -23,6 +23,7 @@ const maxComparisonImports = 1000
 type DuplicateScanResult struct {
 	Groups                   []store.DuplicateGroup `json:"groups"`
 	DuplicateReviewSupported bool                   `json:"duplicate_review_supported"`
+	DuplicateMergeSupported  bool                   `json:"duplicate_merge_supported"`
 }
 
 type DuplicateFieldDiff struct {
@@ -80,6 +81,7 @@ type DuplicateCardSide struct {
 }
 
 type DuplicateComparison struct {
+	StateToken          string               `json:"state_token,omitempty"`
 	CardA               DuplicateCardSide    `json:"card_a"`
 	CardB               DuplicateCardSide    `json:"card_b"`
 	Classification      string               `json:"classification"`
@@ -114,6 +116,7 @@ func (l *Library) ScanDuplicates(ctx context.Context) (DuplicateScanResult, erro
 	return DuplicateScanResult{
 		Groups:                   groups,
 		DuplicateReviewSupported: l.client.SupportsDuplicateReview(),
+		DuplicateMergeSupported:  l.client.SupportsDuplicateMerge(),
 	}, nil
 }
 
@@ -137,6 +140,27 @@ func (l *Library) CompareDuplicateCards(ctx context.Context, idA, idB string) (D
 	if idA == "" || idB == "" || idA == idB {
 		return DuplicateComparison{}, errors.New("select two different cards to compare")
 	}
+	var before store.DuplicateMergePreview
+	if l.client.SupportsDuplicateMerge() {
+		first, _, err := l.loadDuplicateSide(ctx, idA)
+		if err != nil {
+			return DuplicateComparison{}, err
+		}
+		second, _, err := l.loadDuplicateSide(ctx, idB)
+		if err != nil {
+			return DuplicateComparison{}, err
+		}
+		cover := ""
+		if first.CoverAsset != nil {
+			cover = *first.CoverAsset
+		} else if second.CoverAsset != nil {
+			cover = *second.CoverAsset
+		}
+		before, err = l.client.PreviewDuplicateMerge(ctx, idA, idB, cover)
+		if err != nil {
+			return DuplicateComparison{}, err
+		}
+	}
 	cardA, sideA, err := l.loadDuplicateSide(ctx, idA)
 	if err != nil {
 		return DuplicateComparison{}, err
@@ -145,7 +169,18 @@ func (l *Library) CompareDuplicateCards(ctx context.Context, idA, idB string) (D
 	if err != nil {
 		return DuplicateComparison{}, err
 	}
-	return compareDuplicateCardValues(cardA, sideA, cardB, sideB, l.client.SupportsDuplicateReview()), nil
+	comparison := compareDuplicateCardValues(cardA, sideA, cardB, sideB, l.client.SupportsDuplicateReview())
+	if l.client.SupportsDuplicateMerge() {
+		after, err := l.client.PreviewDuplicateMerge(ctx, idA, idB, before.CoverAsset)
+		if err != nil {
+			return DuplicateComparison{}, err
+		}
+		if before.PairStateToken == "" || before.PairStateToken != after.PairStateToken {
+			return DuplicateComparison{}, errors.New("The cards changed during comparison. Rescan and compare them again.")
+		}
+		comparison.StateToken = before.PairStateToken
+	}
+	return comparison, nil
 }
 
 func (l *Library) loadDuplicateSide(ctx context.Context, id string) (store.Card, DuplicateCardSide, error) {
@@ -377,8 +412,7 @@ func diffLorebooks(cmp *DuplicateComparison, a, b *DuplicateLorebook) {
 	case a == nil && b == nil:
 		return
 	case a == nil || b == nil:
-		cmp.LorebookConflict = true
-		cmp.LorebookNote = "Only one card has a linked lorebook."
+		cmp.LorebookNote = "Only one card has a linked lorebook. A merge preserves that link."
 	case a.ID != b.ID:
 		cmp.LorebookConflict = true
 		cmp.LorebookNote = "Cards link to different lorebooks."
@@ -409,8 +443,7 @@ func diffArdia(cmp *DuplicateComparison, a, b DuplicateCardSide, checked bool) {
 		cmp.ArdiaConflict = true
 		cmp.ArdiaNote = "Both cards have legacy Ardia migration receipts. Each receipt ties its source ID to a card ID and original migration snapshot."
 	case a.ArdiaReceipt != nil || b.ArdiaReceipt != nil:
-		cmp.ArdiaConflict = true
-		cmp.ArdiaNote = "One card has a legacy Ardia migration receipt. Rerunning an older browser copy checks this card ID and original snapshot."
+		cmp.ArdiaNote = "One card has a legacy Ardia migration receipt. A merge preserves the receipt and original snapshot."
 	}
 }
 

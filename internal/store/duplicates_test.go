@@ -75,13 +75,13 @@ func TestScanDuplicates(t *testing.T) {
 		}
 		return pairs[x+":"+y]
 	}
-	if p := pair(a.ID, b.ID); p.Classification != "exact" || p.MetadataConflict || !p.LorebookConflict {
+	if p := pair(a.ID, b.ID); p.Classification != "exact" || p.MetadataConflict || p.LorebookConflict {
 		t.Fatalf("exact pair: %+v", p)
 	}
 	if p := pair(b.ID, c.ID); p.Classification != "near" || !p.MetadataConflict || !p.LorebookConflict {
 		t.Fatalf("near pair: %+v", p)
 	}
-	if p := pair(a.ID, c.ID); p.Classification != "near" || !p.MetadataConflict || !p.LorebookConflict {
+	if p := pair(a.ID, c.ID); p.Classification != "near" || !p.MetadataConflict || p.LorebookConflict {
 		t.Fatalf("near pair: %+v", p)
 	}
 }

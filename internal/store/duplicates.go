@@ -442,7 +442,7 @@ func duplicateGroupsWithLimits(ctx context.Context, groups map[string][]duplicat
 				}
 				group.Pairs = append(group.Pairs, DuplicatePair{CardIDs: [2]string{a.id, b.id}, Classification: classification,
 					MetadataConflict: a.metadataPresent != b.metadataPresent || a.metadata != b.metadata,
-					LorebookConflict: a.book != b.book || a.pin != b.pin || a.revision != b.revision})
+					LorebookConflict: a.book.Valid && b.book.Valid && (a.book != b.book || a.pin != b.pin || a.revision != b.revision)})
 			}
 		}
 		encoded, err := json.Marshal(group)

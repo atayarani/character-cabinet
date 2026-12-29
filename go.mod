@@ -8,6 +8,7 @@ require (
 	github.com/atayarani/desktop-kit v0.2.0
 	golang.org/x/image v0.45.0
 	golang.org/x/net v0.60.0
+	golang.org/x/text v0.42.0
 	modernc.org/sqlite v1.64.0
 )
 

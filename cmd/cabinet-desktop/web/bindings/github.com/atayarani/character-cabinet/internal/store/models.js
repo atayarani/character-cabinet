@@ -304,6 +304,99 @@ export class DuplicateGroup {
     }
 }
 
+export class DuplicateMergePreview {
+    /**
+     * Creates a new DuplicateMergePreview instance.
+     * @param {Partial<DuplicateMergePreview>} [$$source = {}] - The source object to create the DuplicateMergePreview.
+     */
+    constructor($$source = {}) {
+        if (!("state_token" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["state_token"] = "";
+        }
+        if (!("pair_state_token" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["pair_state_token"] = "";
+        }
+        if (!("blocked_reasons" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["blocked_reasons"] = [];
+        }
+        if (!("tags" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["tags"] = [];
+        }
+        if (!("gallery_assets" in $$source)) {
+            /**
+             * @member
+             * @type {string[]}
+             */
+            this["gallery_assets"] = [];
+        }
+        if (!("import_count" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["import_count"] = 0;
+        }
+        if (!("cover_asset" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["cover_asset"] = "";
+        }
+        if (!("lorebook" in $$source)) {
+            /**
+             * @member
+             * @type {ResolvedBookLink | null}
+             */
+            this["lorebook"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DuplicateMergePreview instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {DuplicateMergePreview}
+     */
+    static createFrom($$source = {}) {
+        const $$createField2_0 = $$createType0;
+        const $$createField3_0 = $$createType0;
+        const $$createField4_0 = $$createType0;
+        const $$createField7_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("blocked_reasons" in $$parsedSource) {
+            $$parsedSource["blocked_reasons"] = $$createField2_0($$parsedSource["blocked_reasons"]);
+        }
+        if ("tags" in $$parsedSource) {
+            $$parsedSource["tags"] = $$createField3_0($$parsedSource["tags"]);
+        }
+        if ("gallery_assets" in $$parsedSource) {
+            $$parsedSource["gallery_assets"] = $$createField4_0($$parsedSource["gallery_assets"]);
+        }
+        if ("lorebook" in $$parsedSource) {
+            $$parsedSource["lorebook"] = $$createField7_0($$parsedSource["lorebook"]);
+        }
+        return new DuplicateMergePreview(/** @type {Partial<DuplicateMergePreview>} */($$parsedSource));
+    }
+}
+
 /**
  * DuplicatePair classifies two cards in a group. Conflicts do not affect matching.
  */

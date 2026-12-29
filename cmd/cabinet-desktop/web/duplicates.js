@@ -1,4 +1,5 @@
 import { CompareDuplicateCards, ScanDuplicates } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
+import * as Desktop from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
 
 const $ = id => document.getElementById(id);
 const shaPattern = /^[a-f0-9]{64}$/;
@@ -170,12 +171,12 @@ function textValue(text, raw = false) {
   return el('div', raw ? 'dup-value dup-raw' : 'dup-value', text || '(empty)');
 }
 
-function lorebookNode(book) {
+function lorebookNode(book, fullID = false) {
   if (!book) return el('div', 'dup-value dup-muted', 'None');
   const wrap = el('div', 'dup-value');
   const title = book.title ? `${book.title} ` : '';
-  const mode = book.pinned_revision ? `Pinned to revision ${book.pinned_revision}` : `Follows latest · Revision ${book.revision}`;
-  wrap.append(el('div', '', `${title}(${shortID(book.id)})`), el('div', 'dup-muted', mode));
+  const mode = book.pinned_revision != null ? `Pinned to revision ${book.pinned_revision} · Resolved revision ${book.revision ?? 'Unknown'}` : `Follows latest · Resolved revision ${book.revision ?? 'Unknown'}`;
+  wrap.append(el('div', '', `${title}(${fullID ? book.id : shortID(book.id)})`), el('div', 'dup-muted', mode));
   if (book.error) wrap.append(el('div', 'dup-inline-error', `Could not read title: ${book.error}`));
   return wrap;
 }
@@ -268,7 +269,7 @@ function renderComparison(container, cmp, scannedPair) {
   )) {
     banner.append(el('p', 'dup-warn-text', 'One or both cards changed since the last scan. Rescan to refresh group counts.'));
   }
-  banner.append(el('p', 'dup-muted', 'This view is read-only. Matching cards can still differ in covers, original files, notes, lorebooks, or migration receipts.'));
+  banner.append(el('p', 'dup-muted', 'Matching cards can still differ in covers, original files, notes, lorebooks, or migration receipts.'));
   nodes.push(banner);
 
   const conflicts = [];
@@ -406,6 +407,140 @@ let compareToken = 0;
 let closeCallback;
 let getCardsFn = () => [];
 let controlsWired = false;
+let mergeToken = 0;
+let mergePreview = null;
+let comparisonStateToken = '';
+let comparisonSides = [];
+let merging = false;
+let mergeSupported = false;
+const desktopMergeAvailable = () => typeof Desktop.PreviewDuplicateMerge === 'function' && typeof Desktop.MergeDuplicateCards === 'function';
+let refreshLibraryFn = async () => {};
+
+function invalidateMerge() {
+  mergeToken++;
+  mergePreview = null;
+  $('dup-merge-preview').hidden = true;
+  $('dup-merge-preview').replaceChildren();
+  $('dup-confirm-merge').checked = false;
+  $('dup-confirm-merge').disabled = true;
+  $('dup-merge').disabled = true;
+  $('dup-preview-merge').disabled = merging || !mergeSupported || !desktopMergeAvailable();
+  setStatus('dup-merge-status', '');
+}
+
+function setupMerge(cmp) {
+  invalidateMerge();
+  comparisonStateToken = cmp.state_token || '';
+  comparisonSides = [cmp.card_a, cmp.card_b];
+  const desktopSupported = desktopMergeAvailable();
+  $('dup-merge-controls').hidden = false;
+  $('dup-survivor').disabled = $('dup-cover').disabled = !mergeSupported || !desktopSupported;
+  $('dup-preview-merge').disabled = !mergeSupported || !desktopSupported;
+  if (!mergeSupported) {
+    setStatus('dup-merge-status', 'This companion does not support duplicate merge. Update the companion to merge cards.');
+    return;
+  }
+  if (!desktopSupported) {
+    setStatus('dup-merge-status', 'Merge is not available on this desktop version.');
+    return;
+  }
+  const sides = [cmp.card_a, cmp.card_b];
+  $('dup-survivor').replaceChildren(...sides.map((side, index) => {
+    const option = el('option', '', `Card ${index ? 'B' : 'A'}: ${side.title || 'Untitled card'} (${shortID(side.id)})`);
+    option.value = side.id;
+    return option;
+  }));
+  $('dup-survivor').value = selectedA;
+  const assets = [...new Set(sides.map(side => side.cover_asset).filter(Boolean))];
+  if (!assets.length) assets.push('');
+  $('dup-cover').replaceChildren(...assets.map(asset => {
+    const option = el('option', '', asset ? `Cover ${shortID(asset)}` : 'No cover');
+    option.value = asset;
+    return option;
+  }));
+  $('dup-cover').value = cmp.card_a.cover_asset || assets[0];
+}
+
+async function previewMerge() {
+  if (!mergeSupported || !desktopMergeAvailable() || merging) return;
+  invalidateMerge();
+  const token = mergeToken;
+  const survivor = $('dup-survivor').value;
+  const other = survivor === selectedA ? selectedB : selectedA;
+  const cover = $('dup-cover').value;
+  $('dup-preview-merge').disabled = true;
+  setStatus('dup-merge-status', 'Loading merge preview…');
+  try {
+    const preview = await Desktop.PreviewDuplicateMerge(survivor, other, cover);
+    if (!active || token !== mergeToken) return;
+    const root = $('dup-merge-preview');
+    const lines = [
+      `Keep: ${survivor}`,
+      `Remove: ${other}`,
+      `Cover: ${preview.cover_asset || 'None'}`,
+      `Resulting tags (${(preview.tags || []).length}): ${(preview.tags || []).join(', ') || 'None'}`,
+      `Gallery assets: ${(preview.gallery_assets || []).join(', ') || 'None'}`,
+      `Import receipts: ${preview.import_count}`,
+    ];
+    root.replaceChildren(...lines.map(line => el('p', 'dup-value', line)));
+    const lorebook = el('div', 'dup-value');
+    lorebook.append(el('strong', '', 'Resulting lorebook'));
+    lorebook.append(lorebookNode(preview.lorebook, true));
+    root.append(lorebook);
+    for (const reason of preview.blocked_reasons || []) root.append(el('p', 'dup-inline-error', reason));
+    root.hidden = false;
+    if (!comparisonStateToken || !preview.pair_state_token || preview.pair_state_token !== comparisonStateToken) {
+      setStatus('dup-merge-status', 'The comparison is stale or has no state token. Rescan or compare the cards again before merging.', true);
+      return;
+    }
+    const survivorSide = comparisonSides.find(side => side.id === survivor);
+    if (!survivorSide) {
+      setStatus('dup-merge-status', 'The comparison does not include the selected card. Compare the cards again before merging.', true);
+      return;
+    }
+    const addedTags = diffTags(survivorSide.tags, preview.tags).onlyB;
+    root.append(el('p', 'dup-value', `Tags added to survivor (${addedTags.length}): ${addedTags.join(', ') || 'None'}`));
+    if (!preview.state_token || preview.blocked_reasons?.length) {
+      setStatus('dup-merge-status', 'This merge is blocked.');
+      return;
+    }
+    mergePreview = { survivor, other, cover, stateToken: preview.state_token };
+    $('dup-confirm-merge').disabled = false;
+    setStatus('dup-merge-status', 'Review the preview and confirm the removal.');
+  } catch (error) {
+    if (active && token === mergeToken) setStatus('dup-merge-status', `Could not preview merge. ${errorText(error)}`, true);
+  } finally {
+    if (active && token === mergeToken) $('dup-preview-merge').disabled = false;
+  }
+}
+
+async function mergeCards() {
+  if (!mergePreview || !$('dup-confirm-merge').checked || merging) return;
+  const preview = mergePreview;
+  merging = true;
+  $('dup-workspace').setAttribute('aria-busy', 'true');
+  for (const id of ['dup-back', 'dup-cancel', 'dup-rescan', 'dup-skip', 'dup-show-skipped', 'dup-select-a', 'dup-select-b', 'dup-swap', 'dup-survivor', 'dup-cover', 'dup-preview-merge', 'dup-confirm-merge', 'dup-merge']) $(id).disabled = true;
+  setStatus('dup-merge-status', 'Merging cards…');
+  let merged = false;
+  try {
+    await Desktop.MergeDuplicateCards(preview.survivor, preview.other, preview.cover, preview.stateToken);
+    merged = true;
+    invalidateMerge();
+    await refreshLibraryFn();
+    await runScan();
+  } catch (error) {
+    invalidateMerge();
+    setStatus('dup-merge-status', merged ? `Cards merged, but the library refresh failed. ${errorText(error)} Close review and refresh the library.` : `Could not merge cards. ${errorText(error)} Preview again before trying.`, true);
+    if (merged) { $('dup-merge-controls').hidden = true; $('dup-layout').hidden = true; setStatus('dup-status', `Cards merged, but the library refresh failed. ${errorText(error)} Close review and refresh the library.`, true); }
+  } finally {
+    merging = false;
+    $('dup-workspace').setAttribute('aria-busy', 'false');
+    for (const id of ['dup-back', 'dup-cancel', 'dup-rescan', 'dup-show-skipped', 'dup-select-a', 'dup-select-b', 'dup-swap', 'dup-survivor', 'dup-cover']) $(id).disabled = false;
+    $('dup-skip').disabled = !selectedKey || skipped.has(selectedKey);
+    $('dup-survivor').disabled = $('dup-cover').disabled = !mergeSupported || !desktopMergeAvailable();
+    $('dup-preview-merge').disabled = !mergeSupported || !desktopMergeAvailable();
+  }
+}
 
 function visibleGroups() {
   return showSkipped ? groups : groups.filter(group => !skipped.has(groupKey(group)));
@@ -469,7 +604,7 @@ function renderGroupList() {
       button.append(el('span', 'dup-group-flag', `Conflict: ${info.conflicts.join(', ')}`));
     }
     if (skipped.has(key)) button.append(el('span', 'dup-group-meta', 'Skipped'));
-    button.addEventListener('click', () => selectGroup(key, false));
+    button.addEventListener('click', () => { if (!merging) selectGroup(key, false); });
     return button;
   }));
 }
@@ -498,6 +633,10 @@ function populatePairSelectors(group) {
 
 async function loadComparison() {
   const token = ++compareToken;
+  comparisonStateToken = '';
+  comparisonSides = [];
+  invalidateMerge();
+  $('dup-merge-controls').hidden = true;
   const group = activeGroup();
   const container = $('dup-comparison');
   if (!group || !selectedA || !selectedB || selectedA === selectedB) {
@@ -515,6 +654,7 @@ async function loadComparison() {
     if (!active || token !== compareToken) return;
     setStatus('dup-compare-status', '');
     renderComparison(container, cmp, scannedPair);
+    setupMerge(cmp);
     container.hidden = false;
   } catch (error) {
     if (!active || token !== compareToken) return;
@@ -572,6 +712,11 @@ function skipCurrentGroup() {
 async function runScan() {
   const token = ++scanToken;
   compareToken++;
+  comparisonStateToken = '';
+  comparisonSides = [];
+  mergeSupported = false;
+  invalidateMerge();
+  $('dup-merge-controls').hidden = true;
   groups = [];
   skipped.clear();
   showSkipped = false;
@@ -590,6 +735,7 @@ async function runScan() {
     cardMap = new Map((getCardsFn() ?? []).map(card => [card.id, card]));
     const result = await ScanDuplicates();
     if (!active || token !== scanToken) return;
+    mergeSupported = result?.duplicate_merge_supported === true;
     groups = [...(result?.groups ?? [])].sort((a, b) => {
       const infoA = groupSummary(a, cardMap);
       const infoB = groupSummary(b, cardMap);
@@ -621,8 +767,11 @@ async function runScan() {
 }
 
 export function closeDuplicates() {
-  if (!active) return;
+  if (!active || merging) return;
   active = false;
+  comparisonStateToken = '';
+  comparisonSides = [];
+  invalidateMerge();
   scanToken++;
   compareToken++;
   skipped.clear();
@@ -638,6 +787,11 @@ export function closeDuplicates() {
 function wireControls() {
   if (controlsWired) return;
   controlsWired = true;
+  $('dup-survivor').addEventListener('change', invalidateMerge);
+  $('dup-cover').addEventListener('change', invalidateMerge);
+  $('dup-preview-merge').addEventListener('click', () => void previewMerge());
+  $('dup-confirm-merge').addEventListener('change', () => { $('dup-merge').disabled = !mergePreview || !$('dup-confirm-merge').checked; });
+  $('dup-merge').addEventListener('click', () => void mergeCards());
   $('dup-back').addEventListener('click', closeDuplicates);
   $('dup-cancel').addEventListener('click', closeDuplicates);
   $('dup-rescan').addEventListener('click', () => void runScan());
@@ -680,7 +834,7 @@ function wireControls() {
     void loadComparison();
   });
   $('dup-groups').addEventListener('keydown', event => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (merging || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const rows = [...$('dup-groups').querySelectorAll('button')];
     const current = rows.findIndex(row => row.dataset.groupKey === selectedKey);
@@ -695,10 +849,11 @@ function wireControls() {
   });
 }
 
-export function openDuplicates({ getCards, onClose } = {}) {
+export function openDuplicates({ getCards, onClose, refreshLibrary } = {}) {
   wireControls();
   active = true;
   getCardsFn = getCards || (() => []);
+  refreshLibraryFn = refreshLibrary || (async () => {});
   closeCallback = onClose;
   $('dup-workspace').hidden = false;
   $('dup-back').focus();
