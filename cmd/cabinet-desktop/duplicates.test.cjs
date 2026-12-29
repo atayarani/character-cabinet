@@ -536,3 +536,134 @@ test('merge preview shows resulting tag count and unique additions for the selec
   assert.match(collectText($('dup-merge-preview')), /Resulting tags \(0\): None/);
   assert.match(collectText($('dup-merge-preview')), /Tags added to survivor \(0\): None/);
 });
+
+test('comparison and merge preview link to each card and preserve duplicate state on return', async () => {
+  const collectButtons = node => {
+    if (!node) return [];
+    const own = node.tag === 'BUTTON' ? [node] : [];
+    return own.concat(...(node.children || []).map(collectButtons));
+  };
+  let scans = 0;
+  let closed = 0;
+  const opened = [];
+  const { document, $, context } = loadDuplicatesModule({
+    ScanDuplicates: async () => {
+      scans++;
+      return { duplicate_merge_supported: true, groups: [{ card_ids: ['card-a-123456', 'card-b-789012'], pairs: [] }] };
+    },
+    CompareDuplicateCards: async () => ({
+      state_token: 'tok',
+      card_a: { id: 'card-a-123456', title: 'Tammy Weller', cover_asset: '', tags: [], imports: [] },
+      card_b: { id: 'card-b-789012', title: 'Tammy Weller', cover_asset: '', tags: [], imports: [] },
+      classification: 'near', match_reason: 'Match', cover_equal: true,
+      document_diffs: [], metadata_diffs: [], gallery_shared: [], gallery_only_a: [], gallery_only_b: [], shared_originals: [],
+    }),
+    Desktop: {
+      PreviewDuplicateMerge: async () => ({
+        state_token: 'choice', pair_state_token: 'tok', blocked_reasons: [],
+        tags: [], gallery_assets: [], import_count: 2, cover_asset: '',
+      }),
+      MergeDuplicateCards: async () => {},
+    },
+  });
+
+  // Without onOpenCard, titles render as plain spans.
+  context.openDuplicates({ getCards: () => [] });
+  await flush();
+  await flush();
+  assert.equal(collectButtons($('dup-comparison')).filter(btn => btn.className === 'dup-card-link').length, 0);
+  context.closeDuplicates();
+
+  // With onOpenCard, both overview titles and merge preview IDs are clickable links.
+  context.openDuplicates({
+    getCards: () => [],
+    onClose: () => { closed++; },
+    onOpenCard: (card, handle) => opened.push({ card, handle }),
+  });
+  await flush();
+  await flush();
+  const sideLinks = collectButtons($('dup-comparison')).filter(btn => btn.className === 'dup-card-link');
+  assert.equal(sideLinks.length, 2);
+  assert.equal(sideLinks[0].attributes['aria-label'], 'Open card Tammy Weller (card-a-1…)');
+  assert.equal(sideLinks[1].attributes['aria-label'], 'Open card Tammy Weller (card-b-7…)');
+
+  $('dup-compare').scrollTop = 180;
+  $('dup-layout').scrollTop = 45;
+  sideLinks[1].isConnected = true;
+  sideLinks[1].dispatch('click');
+  assert.equal(opened.length, 1);
+  assert.deepEqual({ ...opened[0].card }, { id: 'card-b-789012', title: 'Tammy Weller' });
+  assert.equal($('dup-workspace').hidden, true);
+
+  // Escape while viewing the opened card must not close the hidden duplicate workspace.
+  document.dispatch('keydown', { key: 'Escape' });
+  assert.equal(closed, 0);
+
+  // Returning without edits restores workspace, scroll positions, and link focus without rescanning.
+  const scansBefore = scans;
+  $('dup-compare').scrollTop = 0;
+  $('dup-layout').scrollTop = 0;
+  opened[0].handle.returnToDuplicates(false);
+  assert.equal($('dup-workspace').hidden, false);
+  assert.equal($('dup-compare').scrollTop, 180);
+  assert.equal($('dup-layout').scrollTop, 45);
+  assert.equal(sideLinks[1].focused, true);
+  assert.equal(scans, scansBefore);
+
+  // Merge preview Keep/Remove IDs link to the cards too, and changed return rescans.
+  $('dup-preview-merge').dispatch('click');
+  await flush();
+  const previewLinks = collectButtons($('dup-merge-preview')).filter(btn => btn.className === 'dup-card-link');
+  assert.deepEqual(previewLinks.map(btn => btn.textContent), ['card-a-123456', 'card-b-789012']);
+  previewLinks[0].dispatch('click');
+  opened[1].handle.returnToDuplicates(true);
+  await flush();
+  await flush();
+  assert.equal($('dup-workspace').hidden, false);
+  assert.equal(scans, scansBefore + 1);
+
+  // Closing the handle from manager (for example, clicking a tag chip) discards duplicates silently.
+  const sideLinksAfter = collectButtons($('dup-comparison')).filter(btn => btn.className === 'dup-card-link');
+  sideLinksAfter[0].dispatch('click');
+  opened[2].handle.closeDuplicates();
+  assert.equal($('dup-workspace').hidden, true);
+  assert.equal(closed, 0);
+
+  // Verify manager.js wiring: Back reads "← Duplicates", Escape prevents bubbling to duplicates, and returns cleanly.
+  const dom = makeDOM();
+  dom.$('card-editor').hidden = true;
+  let dupOpts;
+  let returned = [];
+  let dupClosed = 0;
+  const managerCtx = vm.createContext({
+    document: dom.document,
+    window: { addEventListener() {} },
+    CSS: { escape: value => String(value) },
+    Intl,
+    GetCard: async id => ({ id, title: 'Tammy Weller', document: { spec: 'chara_card_v3', data: { name: 'Tammy Weller', tags: [] } }, gallery_assets: [], edit_version: 'v1' }),
+    GetSimilarConcepts: async () => [],
+    mountTagSearch: () => ({ setLoading() {}, setCards() {}, match: () => [] }),
+    mountSimilarCards: () => ({ show() {} }),
+    openDuplicates: opts => { dupOpts = opts; },
+    openLorebooks: () => {},
+    openLorebookLink: () => {},
+    hasLorebookDraft: () => false,
+    renderCardPreviewMarkdown: v => v,
+    estimateCardDataTokens: () => 0,
+  });
+  vm.runInContext(read('manager.js').replace(/^import .*;$/gm, '').replace(/void refresh\(\);\s*$/, ''), managerCtx);
+  dom.$('review-duplicates').dispatch('click');
+  dupOpts.onOpenCard({ id: 'card-a-123456', title: 'Tammy Weller' }, {
+    returnToDuplicates: changed => { returned.push(changed); dom.$('dup-workspace').hidden = false; },
+    closeDuplicates: () => { dupClosed++; },
+  });
+  await flush();
+  assert.equal(dom.$('detail').hidden, false);
+  assert.equal(dom.$('back').textContent, '← Duplicates');
+  let prevented = false;
+  dom.document.dispatch('keydown', { key: 'Escape', preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(dom.$('detail').hidden, true);
+  assert.deepEqual(returned, [false]);
+  assert.equal(dupClosed, 0);
+});

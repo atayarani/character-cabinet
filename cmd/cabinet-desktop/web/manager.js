@@ -53,6 +53,8 @@ let cards = [];
 let page = 0;
 let detailRequest = 0;
 let conceptRequest = 0;
+let detailReturn = null;
+let detailChanged = false;
 let currentCard;
 let opener;
 let gridChanged = false;
@@ -270,6 +272,7 @@ function tagField(tags) {
     button.addEventListener('click', () => leaveEditor(() => {
       const { id } = currentCard;
       const trail = cardTrail;
+      discardDetailReturn();
       closeCard();
       browseTag(tag, id, trail);
       $('tag-filters').querySelector('button').focus();
@@ -345,6 +348,7 @@ galleryRemoveDialog.addEventListener('close', async () => {
     const remaining = await RemoveGalleryImages(card.id, assets);
     if (card !== currentCard) return;
     card.gallery_assets = remaining;
+    detailChanged = true;
     showGallery(card);
     if ($('card-gallery').hidden) {
       notice('Gallery images removed.');
@@ -483,7 +487,7 @@ async function openCard(summary, button) {
   $('detail-status').classList.remove('is-error');
   $('detail-status').textContent = `Loading ${summary.title}…`;
   $('detail-scroll').scrollTop = 0;
-  $('back').textContent = cardTrail.length ? '← Back' : '← Library';
+  $('back').textContent = cardTrail.length ? '← Back' : detailReturn ? '← Duplicates' : '← Library';
   $('back').focus();
   try {
     const card = await GetCard(summary.id);
@@ -633,6 +637,7 @@ async function saveCard(event) {
     return;
   }
   currentCard = saved;
+  detailChanged = true;
   const summary = cards.find(card => card.id === saved.id);
   if (summary) {
     const { title, updated_at, cover_asset, tags } = saved;
@@ -680,6 +685,7 @@ async function deleteCurrentCard() {
   cards = cards.filter(item => item.id !== card.id);
   tagSearch.setCards(cards);
   gridChanged = true;
+  detailChanged = true;
   leaveCard();
 }
 
@@ -713,9 +719,20 @@ function leaveCard() {
   closeCard();
 }
 
+function discardDetailReturn() {
+  const handle = detailReturn;
+  detailReturn = null;
+  detailChanged = false;
+  handle?.closeDuplicates();
+}
+
 function closeCard() {
   if (!editor.hidden) stopEdit();
   ++detailRequest;
+  const returnHandle = detailReturn;
+  const changed = detailChanged;
+  detailReturn = null;
+  detailChanged = false;
   currentCard = null;
   cardTrail = [];
   similarCards.show([]);
@@ -725,6 +742,10 @@ function closeCard() {
   $('gallery-images').replaceChildren();
   $('fields').replaceChildren();
   $('private-note-text').textContent = '';
+  if (returnHandle) {
+    returnHandle.returnToDuplicates(changed);
+    return;
+  }
   $('library').hidden = false;
   if (gridChanged) {
     const id = opener?.dataset.cardId;
@@ -792,6 +813,7 @@ deleteDialog.addEventListener('close', () => {
 });
 function showOriginCard(origin) {
   const { card_id: id, card_title: title } = origin;
+  discardDetailReturn();
   cardTrail = [];
   void openCard({ id, title }, list.querySelector(`[data-card-id="${CSS.escape(id)}"]`));
 }
@@ -812,8 +834,18 @@ $('review-duplicates').addEventListener('click', () => {
       await refresh();
       if (status.classList.contains('is-error')) throw new Error(status.textContent);
     },
+    onOpenCard: (card, handle) => {
+      cardTrail = [];
+      detailReturn = handle;
+      detailChanged = false;
+      void openCard(card, null);
+    },
     onClose: () => {
       $('library').hidden = false;
+      if (gridChanged) {
+        renderGrid();
+        gridChanged = false;
+      }
       $('content-scroll').scrollTop = scroll;
       $('review-duplicates').focus({ preventScroll: true });
     },
@@ -823,6 +855,7 @@ $('manage-linked-book').addEventListener('click', () => {
   if (!currentCard) return;
   openLorebookLink(currentCard, saved => {
     currentCard = saved;
+    detailChanged = true;
     void loadLorebook(saved, ++detailRequest);
     $('manage-linked-book').focus();
   });
@@ -867,6 +900,7 @@ discardDialog.addEventListener('close', () => {
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape' || $('detail').hidden || deleteDialog.open || discardDialog.open || $('book-link-dialog').open || event.defaultPrevented) return;
+  event.preventDefault();
   leaveEditor(editor.hidden ? leaveCard : stopEdit);
 });
 window.addEventListener('beforeunload', event => {

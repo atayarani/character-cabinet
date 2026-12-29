@@ -296,7 +296,9 @@ function renderComparison(container, cmp, scannedPair) {
     const box = el('div', 'dup-card-head');
     box.append(thumbNode(side.cover_asset, side.title || 'Card'));
     const meta = el('div', 'dup-card-head-meta');
-    meta.append(el('div', 'dup-card-title', side.title || 'Untitled card'));
+    const titleRow = el('div', 'dup-card-title');
+    titleRow.append(cardLink(side.id, side.title || 'Untitled card'));
+    meta.append(titleRow);
     const idLine = el('div', 'dup-muted');
     idLine.append('Card ID: ');
     const idCode = el('code', 'dup-hash', shortID(side.id));
@@ -405,6 +407,7 @@ let selectedB = '';
 let scanToken = 0;
 let compareToken = 0;
 let closeCallback;
+let openCardFn;
 let getCardsFn = () => [];
 let controlsWired = false;
 let mergeToken = 0;
@@ -415,6 +418,35 @@ let merging = false;
 let mergeSupported = false;
 const desktopMergeAvailable = () => typeof Desktop.PreviewDuplicateMerge === 'function' && typeof Desktop.MergeDuplicateCards === 'function';
 let refreshLibraryFn = async () => {};
+
+function cardLink(id, text, cardTitle = text) {
+  if (!openCardFn || !id) return el('span', '', text);
+  const button = el('button', 'dup-card-link', text);
+  button.type = 'button';
+  button.title = `Open card ${cardTitle} (${id})`;
+  button.setAttribute('aria-label', text === id ? `Open card ${id}` : `Open card ${text} (${shortID(id)})`);
+  button.addEventListener('click', () => {
+    if (merging || !openCardFn) return;
+    const compareScroll = $('dup-compare').scrollTop;
+    const layoutScroll = $('dup-layout').scrollTop;
+    $('dup-workspace').hidden = true;
+    openCardFn({ id, title: cardTitle }, {
+      returnToDuplicates(changed = false) {
+        if (!active) return;
+        $('dup-workspace').hidden = false;
+        if (changed) {
+          void runScan();
+          return;
+        }
+        $('dup-compare').scrollTop = compareScroll;
+        $('dup-layout').scrollTop = layoutScroll;
+        (button.isConnected ? button : $('dup-back')).focus({ preventScroll: true });
+      },
+      closeDuplicates: resetDuplicates,
+    });
+  });
+  return button;
+}
 
 function invalidateMerge() {
   mergeToken++;
@@ -474,15 +506,19 @@ async function previewMerge() {
     const preview = await Desktop.PreviewDuplicateMerge(survivor, other, cover);
     if (!active || token !== mergeToken) return;
     const root = $('dup-merge-preview');
+    const cardRow = (prefix, id) => {
+      const row = el('p', 'dup-value');
+      const title = comparisonSides.find(side => side.id === id)?.title || id;
+      row.append(prefix, cardLink(id, id, title));
+      return row;
+    };
     const lines = [
-      `Keep: ${survivor}`,
-      `Remove: ${other}`,
       `Cover: ${preview.cover_asset || 'None'}`,
       `Resulting tags (${(preview.tags || []).length}): ${(preview.tags || []).join(', ') || 'None'}`,
       `Gallery assets: ${(preview.gallery_assets || []).join(', ') || 'None'}`,
       `Import receipts: ${preview.import_count}`,
     ];
-    root.replaceChildren(...lines.map(line => el('p', 'dup-value', line)));
+    root.replaceChildren(cardRow('Keep: ', survivor), cardRow('Remove: ', other), ...lines.map(line => el('p', 'dup-value', line)));
     const lorebook = el('div', 'dup-value');
     lorebook.append(el('strong', '', 'Resulting lorebook'));
     lorebook.append(lorebookNode(preview.lorebook, true));
@@ -766,8 +802,7 @@ async function runScan() {
   }
 }
 
-export function closeDuplicates() {
-  if (!active || merging) return;
+function resetDuplicates() {
   active = false;
   comparisonStateToken = '';
   comparisonSides = [];
@@ -776,11 +811,17 @@ export function closeDuplicates() {
   compareToken++;
   skipped.clear();
   showSkipped = false;
+  openCardFn = undefined;
+  closeCallback = undefined;
   $('dup-workspace').hidden = true;
   $('dup-comparison').replaceChildren();
   $('dup-groups').replaceChildren();
+}
+
+export function closeDuplicates() {
+  if (!active || merging) return;
   const cb = closeCallback;
-  closeCallback = undefined;
+  resetDuplicates();
   cb?.();
 }
 
@@ -844,16 +885,17 @@ function wireControls() {
     selectGroup(rows[next].dataset.groupKey, true);
   });
   document.addEventListener('keydown', event => {
-    if (!active || event.key !== 'Escape' || event.defaultPrevented || document.querySelector?.('dialog[open]')) return;
+    if (!active || $('dup-workspace').hidden || event.key !== 'Escape' || event.defaultPrevented || document.querySelector?.('dialog[open]')) return;
     closeDuplicates();
   });
 }
 
-export function openDuplicates({ getCards, onClose, refreshLibrary } = {}) {
+export function openDuplicates({ getCards, onClose, refreshLibrary, onOpenCard } = {}) {
   wireControls();
   active = true;
   getCardsFn = getCards || (() => []);
   refreshLibraryFn = refreshLibrary || (async () => {});
+  openCardFn = typeof onOpenCard === 'function' ? onOpenCard : undefined;
   closeCallback = onClose;
   $('dup-workspace').hidden = false;
   $('dup-back').focus();
