@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/atayarani/character-cabinet/internal/libraryclient"
 	"github.com/atayarani/character-cabinet/internal/store"
@@ -19,62 +20,76 @@ import (
 const AssetRoute = "/library-assets"
 
 type Library struct {
-	client     *libraryclient.Client
+	client     atomic.Pointer[libraryclient.Client]
 	thumbSlots chan struct{}
 }
 
+// NewLibrary accepts a nil client. A Session connects it later.
 func NewLibrary(client *libraryclient.Client) *Library {
-	return &Library{client: client, thumbSlots: make(chan struct{}, 2)}
+	l := &Library{thumbSlots: make(chan struct{}, 2)}
+	l.client.Store(client)
+	return l
 }
 
-func (l *Library) LibraryID() string { return l.client.LibraryID() }
+// c returns a client that fails every request until the library connects.
+func (l *Library) c() *libraryclient.Client {
+	if client := l.client.Load(); client != nil {
+		return client
+	}
+	return &libraryclient.Client{}
+}
+
+// ClientOf is a function, not a method, so Wails does not bind it to the web view.
+func ClientOf(l *Library) *libraryclient.Client { return l.c() }
+
+func (l *Library) LibraryID() string { return l.c().LibraryID() }
 
 func (l *Library) ListCards(ctx context.Context, limit, offset int) ([]store.CardSummary, error) {
-	return l.client.ListCards(ctx, limit, offset)
+	return l.c().ListCards(ctx, limit, offset)
 }
 
 func (l *Library) GetSimilarConcepts(ctx context.Context, id string) ([]store.CardSummary, error) {
-	return l.client.SimilarConcepts(ctx, id)
+	return l.c().SimilarConcepts(ctx, id)
 }
 
 func (l *Library) GetCard(ctx context.Context, id string) (store.Card, error) {
-	return l.client.GetCard(ctx, id)
+	return l.c().GetCard(ctx, id)
 }
 
 func (l *Library) CreateCard(ctx context.Context, card libraryclient.NewCard) (store.Card, error) {
-	return l.client.CreateCard(ctx, card)
+	return l.c().CreateCard(ctx, card)
 }
 
 func (l *Library) PatchCard(ctx context.Context, id string, patch store.CardPatch) (store.Card, error) {
-	return l.client.PatchCard(ctx, id, patch)
+	return l.c().PatchCard(ctx, id, patch)
 }
 
-func (l *Library) SetCardRating(ctx context.Context, id, rating string) (store.Card, error) {
-	return l.client.SetCardRating(ctx, id, rating)
+func (l *Library) SetCardRating(ctx context.Context, id, rating, previous string) (store.Card, error) {
+	return l.c().SetCardRating(ctx, id, rating, previous)
 }
 
 func (l *Library) DeleteCard(ctx context.Context, id string) error {
-	return l.client.DeleteCard(ctx, id)
+	return l.c().DeleteCard(ctx, id)
 }
 
 func (l *Library) RemoveGalleryImages(ctx context.Context, id string, assets []string) ([]string, error) {
-	return l.client.RemoveGalleryImages(ctx, id, assets)
+	return l.c().RemoveGalleryImages(ctx, id, assets)
 }
 
 func (l *Library) ListLorebooks(ctx context.Context, limit, offset int) ([]store.LorebookSummary, error) {
-	return l.client.ListLorebooks(ctx, limit, offset)
+	return l.c().ListLorebooks(ctx, limit, offset)
 }
 
 func (l *Library) GetLorebook(ctx context.Context, id string, revision *int64) (store.Lorebook, error) {
-	return l.client.GetLorebook(ctx, id, revision)
+	return l.c().GetLorebook(ctx, id, revision)
 }
 
 func (l *Library) CreateLorebook(ctx context.Context, doc json.RawMessage) (store.Lorebook, error) {
-	return l.client.CreateLorebook(ctx, doc)
+	return l.c().CreateLorebook(ctx, doc)
 }
 
 func (l *Library) ReviseLorebook(ctx context.Context, id string, doc json.RawMessage) (store.Lorebook, error) {
-	return l.client.ReviseLorebook(ctx, id, doc)
+	return l.c().ReviseLorebook(ctx, id, doc, nil)
 }
 
 // LorebookDraft keeps JSON numbers and unknown fields out of the web view's JSON parser.
@@ -85,18 +100,24 @@ type LorebookDraft struct {
 }
 
 func (l *Library) ReadLorebookDraft(ctx context.Context, id string, revision *int64) (LorebookDraft, error) {
-	return lorebookDraft(l.client.GetLorebook(ctx, id, revision))
+	return lorebookDraft(l.c().GetLorebook(ctx, id, revision))
 }
 
-func (l *Library) SaveLorebookDraft(ctx context.Context, id string, text string) (LorebookDraft, error) {
+// SaveLorebookDraft rejects a draft whose base revision is not the latest one.
+func (l *Library) SaveLorebookDraft(ctx context.Context, id string, text string, base int64) (LorebookDraft, error) {
 	doc := json.RawMessage(text)
 	if !json.Valid(doc) {
 		return LorebookDraft{}, errors.New("invalid lorebook JSON")
 	}
 	if id == "" {
-		return lorebookDraft(l.client.CreateLorebook(ctx, doc))
+		return lorebookDraft(l.c().CreateLorebook(ctx, doc))
 	}
-	return lorebookDraft(l.client.ReviseLorebook(ctx, id, doc))
+	book, err := l.c().ReviseLorebook(ctx, id, doc, &base)
+	var failure *libraryclient.HTTPError
+	if errors.As(err, &failure) && failure.Status == http.StatusConflict {
+		return LorebookDraft{}, errors.New("the lorebook changed. Copy your edits, then reopen the lorebook")
+	}
+	return lorebookDraft(book, err)
 }
 
 func lorebookDraft(book store.Lorebook, err error) (LorebookDraft, error) {
@@ -140,7 +161,7 @@ func (l *Library) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	asset, stream, err := l.client.OpenAsset(r.Context(), hash)
+	asset, stream, err := l.c().OpenAsset(r.Context(), hash)
 	if err != nil {
 		var failure *libraryclient.HTTPError
 		if errors.As(err, &failure) && failure.Status == http.StatusNotFound {

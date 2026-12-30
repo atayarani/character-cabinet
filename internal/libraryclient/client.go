@@ -25,6 +25,7 @@ const libraryHeader = "X-CCM-Library-ID"
 var (
 	ErrUnavailable  = errors.New("companion unavailable")
 	ErrWrongLibrary = errors.New("the companion is serving a different library")
+	ErrReadOnly     = errors.New("the desktop is read-only. Allow editing to make changes")
 
 	libraryIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 	itemIDPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -42,6 +43,10 @@ type Client struct {
 	libraryID       string
 	duplicateReview bool
 	duplicateMerge  bool
+	cardRatings     bool
+	preconditions   bool
+	serverReadOnly  bool
+	readOnly        bool
 }
 
 type HTTPError struct {
@@ -78,6 +83,9 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 		Version         int `json:"api_version"`
 		DuplicateReview int `json:"duplicate_review"`
 		DuplicateMerge  int `json:"duplicate_merge"`
+		CardRatings     int `json:"card_ratings"`
+		Preconditions   int `json:"edit_preconditions"`
+		ReadOnly        int `json:"read_only"`
 	}
 	id := res.Header.Get(libraryHeader)
 	if err := readJSON(res.Body, &health); err != nil {
@@ -89,6 +97,9 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 	c.libraryID = id
 	c.duplicateReview = health.DuplicateReview == 1
 	c.duplicateMerge = health.DuplicateMerge == 1
+	c.cardRatings = health.CardRatings == 1
+	c.preconditions = health.Preconditions == 1
+	c.serverReadOnly = health.ReadOnly == 1
 	return c, nil
 }
 
@@ -98,7 +109,36 @@ func (c *Client) SupportsDuplicateReview() bool { return c.duplicateReview }
 
 func (c *Client) SupportsDuplicateMerge() bool { return c.duplicateMerge }
 
+// EditingSupported reports whether the companion has the capabilities that
+// the current desktop needs before it writes.
+func (c *Client) EditingSupported() bool {
+	return c.duplicateMerge && c.cardRatings && c.preconditions && !c.serverReadOnly
+}
+
+// ServerReadOnly reports whether the companion itself rejects writes.
+func (c *Client) ServerReadOnly() bool { return c.serverReadOnly }
+
+// ReadOnly returns a copy that refuses every request that can change the library.
+func (c *Client) ReadOnly() *Client {
+	clone := *c
+	clone.readOnly = true
+	return &clone
+}
+
+func (c *Client) IsReadOnly() bool { return c.readOnly }
+
+// Writable returns a copy without the desktop write gate.
+func (c *Client) Writable() *Client {
+	clone := *c
+	clone.readOnly = false
+	return &clone
+}
+
 func (c *Client) request(ctx context.Context, method, path, mediaType string, body io.Reader) (*http.Response, error) {
+	// This is the single write gate for the desktop. The merge preview only reads.
+	if c.readOnly && method != http.MethodGet && path != "/duplicate-cards/preview" {
+		return nil, ErrReadOnly
+	}
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return nil, err
@@ -281,7 +321,8 @@ func (c *Client) PatchCard(ctx context.Context, id string, patch store.CardPatch
 	return card, err
 }
 
-func (c *Client) SetCardRating(ctx context.Context, id, rating string) (store.Card, error) {
+// SetCardRating changes a rating only if it is still the previous one.
+func (c *Client) SetCardRating(ctx context.Context, id, rating, previous string) (store.Card, error) {
 	var card store.Card
 	if rating != "" && rating != "like" && rating != "dislike" {
 		return card, errors.New("rating must be like, dislike, or empty")
@@ -290,11 +331,13 @@ func (c *Client) SetCardRating(ctx context.Context, id, rating string) (store.Ca
 	if err != nil {
 		return card, err
 	}
-	var value *string
-	if rating != "" {
-		value = &rating
+	optional := func(value string) *string {
+		if value == "" {
+			return nil
+		}
+		return &value
 	}
-	err = c.json(ctx, http.MethodPut, path+"/rating", map[string]*string{"rating": value}, &card)
+	err = c.json(ctx, http.MethodPut, path+"/rating", map[string]*string{"rating": optional(rating), "if_rating": optional(previous)}, &card)
 	return card, err
 }
 
@@ -356,20 +399,25 @@ func (c *Client) GetLorebook(ctx context.Context, id string, revision *int64) (s
 }
 
 func (c *Client) CreateLorebook(ctx context.Context, doc json.RawMessage) (store.Lorebook, error) {
-	return c.writeLorebook(ctx, "/lorebooks", doc)
+	return c.writeLorebook(ctx, "/lorebooks", map[string]any{"document": doc})
 }
 
-func (c *Client) ReviseLorebook(ctx context.Context, id string, doc json.RawMessage) (store.Lorebook, error) {
+// ReviseLorebook appends a revision. A non-nil base must still be the latest.
+func (c *Client) ReviseLorebook(ctx context.Context, id string, doc json.RawMessage, base *int64) (store.Lorebook, error) {
 	path, err := itemPath("/lorebooks", id)
 	if err != nil {
 		return store.Lorebook{}, err
 	}
-	return c.writeLorebook(ctx, path+"/revisions", doc)
+	body := map[string]any{"document": doc}
+	if base != nil {
+		body["if_revision"] = *base
+	}
+	return c.writeLorebook(ctx, path+"/revisions", body)
 }
 
-func (c *Client) writeLorebook(ctx context.Context, path string, doc json.RawMessage) (store.Lorebook, error) {
+func (c *Client) writeLorebook(ctx context.Context, path string, body map[string]any) (store.Lorebook, error) {
 	var book store.Lorebook
-	err := c.json(ctx, http.MethodPost, path, map[string]json.RawMessage{"document": doc}, &book)
+	err := c.json(ctx, http.MethodPost, path, body, &book)
 	return book, err
 }
 

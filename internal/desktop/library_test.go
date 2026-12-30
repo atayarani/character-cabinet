@@ -198,7 +198,7 @@ func TestDesktopEditor(t *testing.T) {
 		!bytes.Equal(updated.Metadata, notesOnly.Metadata) || !bytes.Contains(updated.Document, []byte("9007199254740993")) {
 		t.Fatalf("edit lost fields or the lorebook link: %+v, %v", updated, err)
 	}
-	rated, err := library.SetCardRating(ctx, card.ID, "dislike")
+	rated, err := library.SetCardRating(ctx, card.ID, "dislike", "")
 	if err != nil || rated.Rating != "dislike" || rated.UpdatedAt != updated.UpdatedAt || rated.EditVersion != updated.EditVersion {
 		t.Fatalf("desktop SetCardRating failed or changed edit metadata: %+v, %v", rated, err)
 	}

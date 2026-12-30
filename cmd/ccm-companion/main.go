@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -30,18 +31,35 @@ func main() {
 	origin := flag.String("origin", "", "exact chrome-extension:// origin to allow; omit for CLI-only use")
 	conceptModel := flag.String("concepts-model", "", "local EmbeddingGemma 2 GGUF path; omit to disable Similar concepts")
 	conceptRunner := flag.String("concepts-llama-server", "llama-server", "llama-server executable for Similar concepts")
+	readOnly := flag.Bool("read-only", false, "serve the existing library without changing it")
+	exitWithStdin := flag.Bool("exit-with-stdin", false, "stop when standard input closes (the desktop app uses this)")
 	flag.Usage = func() {
-		fmt.Fprintln(flag.CommandLine.Output(), "Usage: ccm-companion [flags] [backup | restore BACKUP_DIRECTORY]")
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: ccm-companion [flags] [init | status | migrate | backup | restore BACKUP_DIRECTORY]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
 	if flag.NArg() != 0 {
+		if *readOnly && flag.Arg(0) != "status" && flag.Arg(0) != "backup" {
+			log.Fatalf("-read-only does not allow %s", flag.Arg(0))
+		}
 		if err := libraryFiles(*dataDir, *port, flag.Args()); err != nil {
 			log.Fatal(err)
 		}
 		return
 	}
-	if err := run(*dataDir, *configDir, *port, *origin, *conceptModel, *conceptRunner); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if *exitWithStdin {
+		// The pipe closes when the parent exits, even after a crash.
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithCancel(ctx)
+		defer cancel()
+		go func() {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+			cancel()
+		}()
+	}
+	if err := run(ctx, *dataDir, *configDir, *port, *origin, *conceptModel, *conceptRunner, *readOnly); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -62,7 +80,7 @@ func appDirectory(override, variable, homeFallback string) (string, error) {
 	return filepath.Join(base, "character-card-manager"), nil
 }
 
-func run(dataOverride, configOverride string, port int, origin, conceptModel, conceptRunner string) error {
+func run(ctx context.Context, dataOverride, configOverride string, port int, origin, conceptModel, conceptRunner string, readOnly bool) error {
 	dataDir, err := appDirectory(dataOverride, "XDG_DATA_HOME", ".local/share")
 	if err != nil {
 		return err
@@ -79,11 +97,11 @@ func run(dataOverride, configOverride string, port int, origin, conceptModel, co
 		return err
 	}
 	defer listener.Close()
-	db, err := store.Open(dataDir)
+	db, release, err := openLibrary(dataDir, readOnly)
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer release()
 	if err := os.MkdirAll(configDir, 0700); err != nil {
 		return err
 	}
@@ -92,10 +110,9 @@ func run(dataOverride, configOverride string, port int, origin, conceptModel, co
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	var similarConcepts func(string) []store.CardSummary
-	if conceptModel != "" {
+	// The concept index writes a cache beside the library.
+	if conceptModel != "" && !readOnly {
 		index := concepts.New(db, dataDir, conceptRunner, conceptModel)
 		similarConcepts = index.Similar
 		worker, cancel := context.WithCancel(ctx)
@@ -129,6 +146,43 @@ func run(dataOverride, configOverride string, port int, origin, conceptModel, co
 		return err
 	}
 	return nil
+}
+
+// openLibrary never creates or migrates a library. A writer holds the writer lock.
+func openLibrary(dataDir string, readOnly bool) (*store.Store, func(), error) {
+	explain := func(err error) error {
+		switch {
+		case errors.Is(err, store.ErrNoLibrary):
+			return fmt.Errorf("%w: %s. Run ccm-companion init to create one, or restore a backup", err, dataDir)
+		case errors.Is(err, store.ErrUpgradeNeeded):
+			return fmt.Errorf("%w. Run ccm-companion migrate", err)
+		}
+		return err
+	}
+	if readOnly {
+		db, err := store.OpenReadOnly(dataDir)
+		if err != nil {
+			return nil, nil, explain(err)
+		}
+		return db, func() { _ = db.Close() }, nil
+	}
+	info, err := store.Inspect(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if info.State == store.StateMissing {
+		return nil, nil, explain(store.ErrNoLibrary)
+	}
+	lock, err := store.LockWriter(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := store.OpenExisting(dataDir)
+	if err != nil {
+		lock.Close()
+		return nil, nil, explain(err)
+	}
+	return db, func() { _ = db.Close(); _ = lock.Close() }, nil
 }
 
 func pairingToken(path string) (string, error) {

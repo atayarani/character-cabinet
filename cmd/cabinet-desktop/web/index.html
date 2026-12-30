@@ -12,7 +12,39 @@
   <link rel="stylesheet" href="duplicates.css">
 </head>
 <body>
-  <main class="main-content" id="library">
+  <main class="setup" id="setup" aria-labelledby="setup-title">
+    <h1 id="setup-title">Character Cabinet</h1>
+    <p id="setup-message" role="status">Connecting…</p>
+    <p class="editor-hint setup-details" id="setup-details"></p>
+    <div class="book-actions">
+      <button class="ccm-btn ccm-btn--primary" id="setup-initialize" type="button" hidden>Create new library</button>
+      <button class="ccm-btn ccm-btn--primary" id="setup-start" type="button" hidden>Start companion and edit</button>
+      <button class="ccm-btn ccm-btn--secondary" id="setup-start-read-only" type="button" hidden>Open read-only</button>
+      <button class="ccm-btn ccm-btn--primary" id="setup-upgrade" type="button" hidden>Back up, upgrade, and open</button>
+      <button class="ccm-btn ccm-btn--primary" id="setup-pair" type="button" hidden>Use this library</button>
+      <button class="ccm-btn ccm-btn--secondary" id="setup-allow" type="button" hidden>Allow editing</button>
+      <button class="ccm-btn ccm-btn--secondary" id="setup-retry" type="button" hidden>Try again</button>
+    </div>
+  </main>
+  <button class="ccm-btn ccm-btn--secondary mode-badge" id="mode-badge" type="button" aria-haspopup="dialog" hidden></button>
+  <dialog class="editor-dialog" id="library-dialog" aria-labelledby="library-dialog-title">
+    <form method="dialog">
+      <h2 id="library-dialog-title">Library</h2>
+      <p id="library-mode"></p>
+      <dl class="library-facts">
+        <dt>Location</dt><dd id="library-location"></dd>
+        <dt>Companion</dt><dd id="library-companion"></dd>
+        <dt>Library ID</dt><dd id="library-identity"></dd>
+      </dl>
+      <p id="library-status-line" role="status"></p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" id="library-backup" type="button">Back up library…</button>
+        <button class="ccm-btn ccm-btn--secondary" id="library-toggle" type="button">Open read-only</button>
+        <button class="ccm-btn ccm-btn--secondary">Done</button>
+      </div>
+    </form>
+  </dialog>
+  <main class="main-content" id="library" hidden>
     <header class="toolbar">
       <div class="library-view-head">
         <div class="app-brand">
@@ -415,6 +447,6 @@
   </main>
 
   <script type="module" src="appearance.js"></script>
-  <script type="module" src="manager.js"></script>
+  <script type="module" src="session.js"></script>
 </body>
 </html>

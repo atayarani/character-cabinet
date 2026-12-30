@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/atayarani/character-cabinet/internal/store"
@@ -27,9 +28,12 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1, "duplicate_merge": 1, "card_ratings": 1}
+		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1, "duplicate_merge": 1, "card_ratings": 1, "edit_preconditions": 1}
 		if similarConcepts != nil {
 			health["similar_concepts"] = 1
+		}
+		if db.ReadOnly() {
+			health["read_only"] = 1
 		}
 		reply(w, http.StatusOK, health, nil)
 	})
@@ -100,8 +104,22 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 			problem(w, http.StatusConflict, "This is not the library paired with Ardia")
 			return
 		}
+		if db.ReadOnly() && !readRequest(r) {
+			problem(w, http.StatusForbidden, "This companion is read-only")
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// readRequest reports whether a request cannot change the library. The two
+// POST routes only compute a preview or an export.
+func readRequest(r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
+	}
+	return r.Method == http.MethodPost && (r.URL.Path == "/v1/duplicate-cards/preview" ||
+		strings.HasPrefix(r.URL.Path, "/v1/cards/") && strings.HasSuffix(r.URL.Path, "/png"))
 }
 
 func problem(w http.ResponseWriter, status int, message string) {
@@ -256,26 +274,45 @@ func (s server) patchCard(w http.ResponseWriter, r *http.Request) {
 
 func (s server) setCardRating(w http.ResponseWriter, r *http.Request) {
 	in, err := decode[struct {
-		Rating json.RawMessage `json:"rating"`
+		Rating   json.RawMessage `json:"rating"`
+		IfRating json.RawMessage `json:"if_rating"`
 	}](w, r)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
-	raw := bytes.TrimSpace(in.Rating)
-	if len(raw) == 0 {
-		reply(w, 0, nil, fmt.Errorf("%w: rating must be like, dislike, or null", store.ErrInvalid))
+	rating, err := ratingValue(in.Rating)
+	if err != nil {
+		reply(w, 0, nil, err)
 		return
+	}
+	var expected *string
+	if in.IfRating != nil {
+		value, err := ratingValue(in.IfRating)
+		if err != nil {
+			reply(w, 0, nil, err)
+			return
+		}
+		expected = &value
+	}
+	card, err := s.store.SetCardRatingIf(r.Context(), r.PathValue("id"), rating, expected)
+	reply(w, http.StatusOK, card, err)
+}
+
+// ratingValue reads like, dislike, or null (unrated, as an empty string).
+func ratingValue(in json.RawMessage) (string, error) {
+	raw := bytes.TrimSpace(in)
+	invalid := fmt.Errorf("%w: rating must be like, dislike, or null", store.ErrInvalid)
+	if len(raw) == 0 {
+		return "", invalid
 	}
 	var rating string
 	if !bytes.Equal(raw, []byte("null")) {
 		if err := json.Unmarshal(raw, &rating); err != nil || (rating != "like" && rating != "dislike") {
-			reply(w, 0, nil, fmt.Errorf("%w: rating must be like, dislike, or null", store.ErrInvalid))
-			return
+			return "", invalid
 		}
 	}
-	card, err := s.store.SetCardRating(r.Context(), r.PathValue("id"), rating)
-	reply(w, http.StatusOK, card, err)
+	return rating, nil
 }
 
 func (s server) listRatings(w http.ResponseWriter, r *http.Request) {
@@ -343,12 +380,15 @@ func (s server) getLorebook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) reviseLorebook(w http.ResponseWriter, r *http.Request) {
-	in, err := decode[document](w, r)
+	in, err := decode[struct {
+		Document   json.RawMessage `json:"document"`
+		IfRevision *int64          `json:"if_revision"`
+	}](w, r)
 	if err != nil {
 		reply(w, 0, nil, err)
 		return
 	}
-	book, err := s.store.ReviseLorebook(r.Context(), r.PathValue("id"), in.Document)
+	book, err := s.store.ReviseLorebookIf(r.Context(), r.PathValue("id"), in.Document, in.IfRevision)
 	reply(w, http.StatusCreated, book, err)
 }
 

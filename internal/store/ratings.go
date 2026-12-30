@@ -178,11 +178,27 @@ func relinkCardRating(ctx context.Context, tx *sql.Tx, cardID string, keys []str
 }
 
 func (s *Store) SetCardRating(ctx context.Context, cardID, rating string) (Card, error) {
+	return s.SetCardRatingIf(ctx, cardID, rating, nil)
+}
+
+// SetCardRatingIf refuses the change if the rating is not the expected one.
+// Empty means unrated. A nil expected skips the check.
+func (s *Store) SetCardRatingIf(ctx context.Context, cardID, rating string, expected *string) (Card, error) {
 	if err := validateRating(rating); err != nil {
 		return Card{}, err
 	}
 	var result Card
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		if expected != nil {
+			var current string
+			err := tx.QueryRowContext(ctx, "SELECT rating FROM card_ratings WHERE card_id = ?", cardID).Scan(&current)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if current != *expected {
+				return fmt.Errorf("%w: the rating changed", ErrConflict)
+			}
+		}
 		if err := setCardRating(ctx, tx, cardID, rating); err != nil {
 			return err
 		}

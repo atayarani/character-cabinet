@@ -15,7 +15,7 @@ func (l *Library) SaveCardEdits(ctx context.Context, id, version string, fields 
 	if version == "" {
 		return store.Card{}, errors.New("restart the companion with the current build before editing cards")
 	}
-	card, err := l.client.GetCard(ctx, id)
+	card, err := l.c().GetCard(ctx, id)
 	if err != nil {
 		return store.Card{}, err
 	}
@@ -51,7 +51,7 @@ func (l *Library) SaveCardEdits(ctx context.Context, id, version string, fields 
 	if patch.Document == nil && patch.Metadata == nil {
 		return card, nil
 	}
-	return l.client.PatchCard(ctx, id, patch)
+	return l.c().PatchCard(ctx, id, patch)
 }
 
 func editDocument(doc json.RawMessage, fields map[string]json.RawMessage) (json.RawMessage, error) {

@@ -23,7 +23,7 @@ func TestLorebookFormPreservesFormatsAndPinnedRevisions(t *testing.T) {
 			`"disable":true`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			first, err := l.SaveLorebookDraft(ctx, "", tc.original)
+			first, err := l.SaveLorebookDraft(ctx, "", tc.original, 0)
 			if err != nil || first.Revision != 1 {
 				t.Fatalf("create: %+v %v", first, err)
 			}
@@ -53,7 +53,7 @@ func TestLorebookFormPreservesFormatsAndPinnedRevisions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			second, err := l.SaveLorebookDraft(ctx, first.ID, next)
+			second, err := l.SaveLorebookDraft(ctx, first.ID, next, first.Revision)
 			if err != nil || second.Revision != 2 || second.Title != name {
 				t.Fatalf("save revision: %+v %v", second, err)
 			}

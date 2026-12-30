@@ -186,6 +186,14 @@ export class CardPatch {
              */
             this["if_edit_version"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * IfLorebook is the link that the caller saw, or null for no link.
+             * @member
+             * @type {json$0.RawMessage | undefined}
+             */
+            this["if_lorebook"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }

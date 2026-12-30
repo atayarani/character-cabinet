@@ -214,12 +214,14 @@ export function SaveCardEdits(id, version, fields, privateNote) {
 }
 
 /**
+ * SaveLorebookDraft rejects a draft whose base revision is not the latest one.
  * @param {string} id
  * @param {string} text
+ * @param {number} base
  * @returns {$CancellablePromise<$models.LorebookDraft>}
  */
-export function SaveLorebookDraft(id, text) {
-    return $Call.ByID(366923648, id, text).then(/** @type {($result: any) => any} */(($result) => {
+export function SaveLorebookDraft(id, text, base) {
+    return $Call.ByID(366923648, id, text, base).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType8($result);
     }));
 }
@@ -236,10 +238,11 @@ export function ScanDuplicates() {
 /**
  * @param {string} id
  * @param {string} rating
+ * @param {string} previous
  * @returns {$CancellablePromise<store$0.Card>}
  */
-export function SetCardRating(id, rating) {
-    return $Call.ByID(2972747480, id, rating).then(/** @type {($result: any) => any} */(($result) => {
+export function SetCardRating(id, rating, previous) {
+    return $Call.ByID(2972747480, id, rating, previous).then(/** @type {($result: any) => any} */(($result) => {
         return $$createType1($result);
     }));
 }

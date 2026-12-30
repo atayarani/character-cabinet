@@ -70,6 +70,11 @@ plutil -lint "$contents/Info.plist"
 codesign --force --sign - "$contents/Helpers/ccm-companion"
 codesign --force --sign - "$bundle"
 codesign --verify --deep --strict "$bundle"
+# The image must not carry paths from this Mac.
+if grep -rqaF -e "$PWD" -e "$HOME/" "$bundle"; then
+  echo 'The app bundle contains a personal path.' >&2
+  exit 1
+fi
 
 dmg="dist/Character-Cabinet-$version-macos-$GOARCH.dmg"
 hdiutil create -volname "Character Cabinet" -srcfolder "$image" -format UDZO "$stage/app.dmg"

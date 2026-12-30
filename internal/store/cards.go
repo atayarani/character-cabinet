@@ -7,7 +7,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 )
 
@@ -50,6 +52,8 @@ type CardPatch struct {
 	Metadata        json.RawMessage `json:"metadata,omitempty"`
 	TouchUpdatedAt  *bool           `json:"touch_updated_at,omitempty"`
 	IfEditVersion   string          `json:"if_edit_version,omitempty"`
+	// IfLorebook is the link that the caller saw, or null for no link.
+	IfLorebook json.RawMessage `json:"if_lorebook,omitempty"`
 }
 
 func cardFields(doc json.RawMessage) (fields, top map[string]json.RawMessage, err error) {
@@ -133,6 +137,26 @@ func setBookLink(ctx context.Context, tx *sql.Tx, cardID string, link *BookLink)
 		ON CONFLICT(card_id) DO UPDATE SET lorebook_id=excluded.lorebook_id, pinned_revision=excluded.pinned_revision
 	`, cardID, link.ID, link.PinnedRevision)
 	return err
+}
+
+func requireBookLink(ctx context.Context, tx *sql.Tx, cardID string, expected json.RawMessage) error {
+	var want, current *BookLink
+	if err := json.Unmarshal(expected, &want); err != nil {
+		return fmt.Errorf("%w: if_lorebook must be a lorebook link or null", ErrInvalid)
+	}
+	var link BookLink
+	err := tx.QueryRowContext(ctx, "SELECT lorebook_id, pinned_revision FROM card_lorebooks WHERE card_id = ?", cardID).
+		Scan(&link.ID, &link.PinnedRevision)
+	switch {
+	case err == nil:
+		current = &link
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
+	if !reflect.DeepEqual(want, current) {
+		return fmt.Errorf("%w: the lorebook link changed, reopen the card before saving", ErrConflict)
+	}
+	return nil
 }
 
 func setCardMetadata(ctx context.Context, tx *sql.Tx, cardID string, metadata json.RawMessage) error {
@@ -338,6 +362,11 @@ func (s *Store) PatchCard(ctx context.Context, cardID string, patch CardPatch) (
 			}
 			if cardEditVersion(doc, metadata) != patch.IfEditVersion {
 				return fmt.Errorf("%w: card text or private metadata changed, reopen the card before saving", ErrConflict)
+			}
+		}
+		if patch.IfLorebook != nil {
+			if err := requireBookLink(ctx, tx, cardID, patch.IfLorebook); err != nil {
+				return err
 			}
 		}
 		if patch.Document != nil {

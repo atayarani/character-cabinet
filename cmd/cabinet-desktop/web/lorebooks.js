@@ -1,4 +1,4 @@
-import { ApplyLorebookEdits, ListLorebooks, PatchCard, ReadLorebookDraft, SaveLorebookDraft } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
+import { ApplyLorebookEdits, GetCard, ListLorebooks, PatchCard, ReadLorebookDraft, SaveLorebookDraft } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
 import { ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
 
 const $ = id => document.getElementById(`book-${id}`);
@@ -10,7 +10,7 @@ const linkDialog = $('link-dialog');
 const freshBook = '{"name":"","entries":[]}';
 const revisionPage = 20;
 let books = [], book, text, original, entries = [], current;
-let bookTitle, busy = false, restoring = false, historyLimit, returnFromWorkspace, openOriginCard;
+let bookTitle, draftBase = 0, busy = false, restoring = false, historyLimit, returnFromWorkspace, openOriginCard;
 let linkCard, linkBooks, linkCallback, linkChoice, linkLimit, linkBusy = false;
 
 const str = value => typeof value === 'string' ? value : '';
@@ -65,7 +65,8 @@ export function hasLorebookDraft() {
 }
 
 function controls() {
-  const locked = busy || readOnly();
+  const desktopReadOnly = Boolean(document.body?.classList.contains('read-only'));
+  const locked = busy || readOnly() || desktopReadOnly;
   const draft = hasLorebookDraft();
   $('back').disabled = $('new').disabled = $('import').disabled = busy;
   $('selected').setAttribute('aria-busy', String(busy));
@@ -151,6 +152,7 @@ function showBook(value) {
   parseDraft(raw);
   book = value ?? { id: '', revision: 0 };
   original = raw;
+  draftBase = book.revision;
   current = undefined;
   restoring = false;
   historyLimit = revisionPage;
@@ -315,6 +317,7 @@ $('import').addEventListener('click', () => void task(async () => {
 }));
 $('use-draft').addEventListener('click', () => {
   restoring = true;
+  draftBase = latest();
   renderHeader();
   showEntry();
   controls();
@@ -364,9 +367,19 @@ $('discard').addEventListener('click', async () => {
   title.focus();
   status('status', 'Draft discarded.');
 });
+document.addEventListener('librarymode', () => { if (!workspace.hidden) controls(); });
 $('save').addEventListener('click', () => void task(async () => {
   const raw = await materialize();
-  const saved = await SaveLorebookDraft(book.id, raw);
+  let saved;
+  try {
+    saved = await SaveLorebookDraft(book.id, raw, draftBase);
+  } catch (error) {
+    // Reload the shelf. Then a click on this lorebook opens the newer revision.
+    books = await allBooks().catch(() => books);
+    renderShelf();
+    renderHeader();
+    throw error;
+  }
   books = [saved, ...books.filter(row => row.id !== saved.id)];
   const previous = current?.key;
   showBook(saved);
@@ -418,6 +431,11 @@ async function linkTask(action) {
   }
 }
 
+function linkText(link) {
+  if (!link) return 'No lorebook linked.';
+  return link.pinned_revision ? `Pinned to revision ${link.pinned_revision}.` : `Follows latest · Revision ${link.revision}.`;
+}
+
 export function openLorebookLink(card, onSaved) {
   if (linkDialog.open || linkBusy) return;
   linkCard = card;
@@ -429,8 +447,7 @@ export function openLorebookLink(card, onSaved) {
   $('link-mode').value = card.lorebook && !card.lorebook.pinned_revision ? 'follow' : 'pin';
   $('link-revision').replaceChildren();
   $('link-detach').hidden = !card.lorebook;
-  $('link-current').textContent = card.lorebook ?
-    card.lorebook.pinned_revision ? `Pinned to revision ${card.lorebook.pinned_revision}.` : `Follows latest · Revision ${card.lorebook.revision}.` : 'No lorebook linked.';
+  $('link-current').textContent = linkText(card.lorebook);
   renderLinkBooks();
   linkDialog.showModal();
   void linkTask(async () => {
@@ -446,7 +463,24 @@ async function changeLink(detach) {
     const pin = Number($('link-revision').value);
     if (!detach && (!row || (!follow && (!Number.isSafeInteger(pin) || pin < 1 || pin > row.revision)))) return;
     const lorebook = detach ? null : follow ? { id: row.id } : { id: row.id, pinned_revision: pin };
-    const saved = await PatchCard(linkCard.id, { lorebook, touch_updated_at: false });
+    const seen = linkCard.lorebook;
+    let saved;
+    try {
+      saved = await PatchCard(linkCard.id, {
+        lorebook, touch_updated_at: false,
+        if_lorebook: seen ? { id: seen.id, pinned_revision: seen.pinned_revision ?? null } : null,
+      });
+    } catch (error) {
+      // Another client can have changed the link. Show the saved one before a retry.
+      const fresh = await GetCard(linkCard.id).catch(() => null);
+      if (fresh) {
+        linkCard = fresh;
+        linkCallback(fresh);
+        $('link-current').textContent = linkText(fresh.lorebook);
+        $('link-detach').hidden = !fresh.lorebook;
+      }
+      throw error;
+    }
     linkDialog.close();
     linkCallback(saved);
   });

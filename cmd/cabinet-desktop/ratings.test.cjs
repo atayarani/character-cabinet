@@ -28,6 +28,7 @@ test('desktop ratings toggle, filter cards, and show grid badges', async () => {
     return elements.get(id);
   };
   const calls = [];
+  const previousRatings = [];
   let failNext = false;
   const fixtureCards = [
     { id: 'c1', title: 'Alpha', rating: 'like', updated_at: 300, created_at: 300, document: { name: 'Alpha' } },
@@ -42,8 +43,9 @@ test('desktop ratings toggle, filter cards, and show grid badges', async () => {
     setTimeout() {},
     estimateCardDataTokens: () => 0,
     GetCard: async id => ({ ...fixtureCards.find(card => card.id === id) }),
-    SetCardRating: async (id, rating) => {
+    SetCardRating: async (id, rating, previous) => {
       calls.push([id, rating]);
+      previousRatings.push(previous);
       if (failNext) {
         failNext = false;
         throw new Error('network error');
@@ -110,4 +112,15 @@ test('desktop ratings toggle, filter cards, and show grid badges', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(element('rate-dislike').attributes['aria-pressed'], 'true');
   assert.deepEqual(calls, [['c3', 'like'], ['c3', 'like'], ['c3', ''], ['c3', 'dislike']]);
+  assert.deepEqual(previousRatings, ['', '', 'like', '']);
+
+  // Another client rated the card. The failure shows that rating, and a retry expects it.
+  fixtureCards[2].rating = 'like';
+  failNext = true;
+  element('rate-dislike').handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(element('rate-like').attributes['aria-pressed'], 'true');
+  element('rate-dislike').handlers.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(previousRatings.at(-1), 'like');
 });

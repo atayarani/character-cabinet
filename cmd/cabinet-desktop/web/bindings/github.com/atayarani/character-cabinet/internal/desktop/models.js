@@ -869,6 +869,95 @@ export class LorebookEntryEdit {
     }
 }
 
+/**
+ * SessionStatus is what the web view shows. It never holds the pairing token.
+ */
+export class SessionStatus {
+    /**
+     * Creates a new SessionStatus instance.
+     * @param {Partial<SessionStatus>} [$$source = {}] - The source object to create the SessionStatus.
+     */
+    constructor($$source = {}) {
+        if (!("phase" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["phase"] = "";
+        }
+        if (!("message" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["message"] = "";
+        }
+        if (!("readOnly" in $$source)) {
+            /**
+             * ReadOnly and Reason describe the write mode. CanAllowEditing is false
+             * when only a restart or a new companion can change it.
+             * @member
+             * @type {boolean}
+             */
+            this["readOnly"] = false;
+        }
+        if (!("reason" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["reason"] = "";
+        }
+        if (!("canAllowEditing" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["canAllowEditing"] = false;
+        }
+        if (!("libraryID" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["libraryID"] = "";
+        }
+        if (!("expectedID" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["expectedID"] = "";
+        }
+        if (!("location" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["location"] = "";
+        }
+        if (!("companion" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["companion"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SessionStatus instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {SessionStatus}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new SessionStatus(/** @type {Partial<SessionStatus>} */($$parsedSource));
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = DuplicateLorebook.createFrom;

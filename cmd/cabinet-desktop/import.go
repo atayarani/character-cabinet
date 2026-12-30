@@ -16,7 +16,7 @@ import (
 )
 
 type FileImporter struct {
-	client *libraryclient.Client
+	library *desktop.Library
 }
 
 func (i *FileImporter) ImportFiles(ctx context.Context, kind string) ([]desktop.FileImportResult, error) {
@@ -28,6 +28,10 @@ func (i *FileImporter) ImportFiles(ctx context.Context, kind string) ([]desktop.
 		label, pattern, message = "Lorebooks", "*.json", "Select standalone JSON lorebooks."
 	default:
 		return nil, errors.New("select cards or lorebooks to import")
+	}
+	client := desktop.ClientOf(i.library)
+	if client.IsReadOnly() {
+		return nil, libraryclient.ErrReadOnly
 	}
 	dialog := application.Get().Dialog.OpenFile().
 		SetTitle("Import "+label).
@@ -41,11 +45,13 @@ func (i *FileImporter) ImportFiles(ctx context.Context, kind string) ([]desktop.
 	if err != nil {
 		return nil, err
 	}
-	return desktop.ImportFiles(ctx, i.client, kind, paths), nil
+	// Read the client again. The mode can change while the picker is open.
+	return desktop.ImportFiles(ctx, desktop.ClientOf(i.library), kind, paths), nil
 }
 
 func (i *FileImporter) ExportPNG(ctx context.Context, id string) (bool, error) {
-	card, err := i.client.GetCard(ctx, id)
+	client := desktop.ClientOf(i.library)
+	card, err := client.GetCard(ctx, id)
 	if err != nil {
 		return false, err
 	}
@@ -74,6 +80,6 @@ func (i *FileImporter) ExportPNG(ctx context.Context, id string) (bool, error) {
 	if !strings.EqualFold(filepath.Ext(path), ".png") {
 		return false, errors.New("choose a filename that ends in .png")
 	}
-	err = desktop.ExportCardPNG(ctx, i.client, id, path)
+	err = desktop.ExportCardPNG(ctx, client, id, path)
 	return err == nil, err
 }

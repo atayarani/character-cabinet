@@ -107,11 +107,20 @@ func (s *Store) CreateLorebook(ctx context.Context, doc json.RawMessage) (l Lore
 	return
 }
 
-func (s *Store) ReviseLorebook(ctx context.Context, bookID string, doc json.RawMessage) (l Lorebook, err error) {
+func (s *Store) ReviseLorebook(ctx context.Context, bookID string, doc json.RawMessage) (Lorebook, error) {
+	return s.ReviseLorebookIf(ctx, bookID, doc, nil)
+}
+
+// ReviseLorebookIf refuses the revision if the latest one is not ifRevision.
+// A nil ifRevision skips the check.
+func (s *Store) ReviseLorebookIf(ctx context.Context, bookID string, doc json.RawMessage, ifRevision *int64) (l Lorebook, err error) {
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		n, e := bookRevision(ctx, tx, bookID, nil)
 		if e != nil {
 			return e
+		}
+		if ifRevision != nil && *ifRevision != n {
+			return fmt.Errorf("%w: the lorebook changed", ErrConflict)
 		}
 		l, err = enterRevision(ctx, tx, bookID, n+1, doc)
 		if err == nil {

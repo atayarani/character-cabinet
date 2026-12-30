@@ -6,16 +6,26 @@ log_file := $(HOME)/.local/state/character-card-manager/companion.log
 LOG_ARGS ?= -n 80
 export BACKUP
 
-desktop_app := /Applications/Character Cabinet.app
+APP_DIR ?= /Applications
+CABINET_VERSION ?= 0.0.0
+export CABINET_VERSION
+# Set DMG to install an existing disk image without a build.
+DMG ?=
+desktop_app = $(APP_DIR)/Character Cabinet.app
+previous_app = $(APP_DIR)/Character Card Manager.app
+bundle_id := local.character-card-manager
+dmg = $(or $(DMG),dist/Character-Cabinet-$(CABINET_VERSION)-macos-$(shell go env GOHOSTARCH).dmg)
+data_dir := $(HOME)/.local/share/character-card-manager
 
-.PHONY: help ci check build setup start status restart stop install logs backup restore update-desktop
+.PHONY: help ci check build setup start status restart stop install logs backup restore init migrate install-desktop update-desktop
 help:
 	@printf '%s\n' 'Usage: make <target>' '' 'Targets:' \
 		'  help                            Show this help.' \
 		'  ci                              Run all checks, then build the macOS disk image.' \
 		'  check                           Run the Go, web, and desktop updater checks.' \
 		'  build                           Build a signed app and companion in a DMG under dist/.' \
-		'  update-desktop                  Rebuild and replace the desktop app in /Applications. Quit the app first.' \
+		'  install-desktop                 Build, then install the app into APP_DIR if it is absent.' \
+		'  update-desktop                  Build, then replace the app in APP_DIR. Quit the app first.' \
 		'  setup                           Install the LaunchAgent without starting the companion.' \
 		'  install                         Run setup and start (legacy shortcut).' \
 		'  start                           Start the companion.' \
@@ -23,10 +33,12 @@ help:
 		'  restart                         Restart the running companion.' \
 		'  stop                            Stop the companion.' \
 		'  logs [LOG_ARGS="-n 200 -F"]      Show the companion log.' \
-		'  backup                          Back up the library.' \
+		'  init                            Create a new, empty library. Never replaces one.' \
+		'  migrate                         Back up, then upgrade the library schema. Stop the companion first.' \
+		'  backup                          Back up the library and test the backup.' \
 		'  restore BACKUP=/path/to/backup  Restore the library. Stop the companion first.'
 
-ci check build: export GOWORK := off
+ci check build install-desktop update-desktop: export GOWORK := off
 
 ci: check
 	$(MAKE) build
@@ -40,6 +52,7 @@ check:
 
 build:
 	bash scripts/build-dmg.sh
+	@cd "$(dir $(dmg))" && shasum -a 256 "$(notdir $(dmg))" > "$(notdir $(dmg)).sha256"
 
 start:
 	@if ! launchctl print "$(service)" >/dev/null 2>&1; then launchctl bootstrap "$(domain)" "$(plist)"; fi
@@ -61,44 +74,39 @@ setup:
 install: setup
 	$(MAKE) start
 
-update-desktop:
-	@set -eu; \
-	app="$(desktop_app)"; \
-	previous="$$app"; \
-	if [ ! -e "$$app" ] && [ ! -L "$$app" ]; then \
-		previous="$$(dirname "$$app")/Character Card Manager.app"; \
+install-desktop: $(if $(DMG),,build)
+	@if [ -e "$(previous_app)" ] || [ -L "$(previous_app)" ]; then echo 'A previous installation exists. Run make update-desktop.' >&2; exit 1; fi
+	@bash scripts/install-desktop.sh install "$(dmg)" "$(desktop_app)" "$(bundle_id)"
+
+# The first update renames the previous app. A failed update restores its name.
+update-desktop: $(if $(DMG),,build)
+	@set -eu; app="$(desktop_app)"; old="$(previous_app)"; renamed=; \
+	if [ ! -e "$$app" ] && [ ! -L "$$app" ] && [ -d "$$old" ] && [ ! -L "$$old" ]; then \
+		if [ "$$(plutil -extract CFBundleIdentifier raw -o - "$$old/Contents/Info.plist" 2>/dev/null)" != "$(bundle_id)" ]; then \
+			printf '%s is a different app. Nothing changed.\n' "$$old" >&2; exit 1; \
+		fi; \
+		if ps -axww -o comm= | grep -qF -- "$$old/Contents/"; then echo 'Quit the app before you update it.' >&2; exit 1; fi; \
+		mv -n "$$old" "$$app"; renamed=1; \
 	fi; \
-	if [ -L "$$previous" ] || [ "$$(plutil -extract CFBundleIdentifier raw -o - "$$previous/Contents/Info.plist" 2>/dev/null)" != local.character-card-manager ]; then \
-		printf 'Expected Character Cabinet or its previous installation at %s\n' "$$previous" >&2; exit 1; \
-	fi; \
-	stage=$$(mktemp -d "$$(dirname "$$app")/.ccm-update.XXXXXX"); \
-	trap 'rm -rf "$$stage"' EXIT; \
-	bundle="$$stage/$$(basename "$$app")"; \
-	ditto "$$previous" "$$bundle"; \
-	mise exec -- sh scripts/build-desktop.sh "$$stage/build"; \
-	mv -f "$$stage/build/cabinet-desktop" "$$bundle/Contents/MacOS/"; \
-	rm -f "$$bundle/Contents/MacOS/ccm-desktop"; \
-	mv -f "$$stage/build/AppIcon.icns" "$$bundle/Contents/Resources/"; \
-	plutil -replace CFBundleExecutable -string cabinet-desktop "$$bundle/Contents/Info.plist"; \
-	plutil -replace CFBundleIconFile -string AppIcon "$$bundle/Contents/Info.plist"; \
-	plutil -replace CFBundleDisplayName -string 'Character Cabinet' "$$bundle/Contents/Info.plist"; \
-	plutil -replace CFBundleName -string 'Character Cabinet' "$$bundle/Contents/Info.plist"; \
-	plutil -replace LSMinimumSystemVersion -string 27.0 "$$bundle/Contents/Info.plist"; \
-	codesign --force --sign - "$$bundle"; \
-	codesign --verify --strict "$$bundle"; \
-	if pgrep -x -u "$$(id -u)" 'ccm-desktop|cabinet-desktop' >/dev/null; then \
-		printf 'Quit the desktop app before updating it.\n' >&2; exit 1; \
-	fi; \
-	swift -e 'import Darwin; let a = CommandLine.arguments; let old = a[2], app = a[3]; if old != app && renameatx_np(AT_FDCWD, old, AT_FDCWD, app, UInt32(RENAME_EXCL)) != 0 { perror("Could not rename the app bundle"); exit(1) }; if renameatx_np(AT_FDCWD, a[1], AT_FDCWD, app, UInt32(RENAME_SWAP)) != 0 { perror("Could not replace the app bundle"); if old != app && renameatx_np(AT_FDCWD, app, AT_FDCWD, old, UInt32(RENAME_EXCL)) != 0 { perror("The unchanged app remains at the new path") }; exit(1) }' "$$bundle" "$$previous" "$$app"; \
-	printf 'Updated %s\n' "$$app"
+	if ! bash scripts/install-desktop.sh update "$(dmg)" "$$app" "$(bundle_id)"; then \
+		if [ -n "$$renamed" ]; then mv -n "$$app" "$$old"; fi; \
+		exit 1; \
+	fi
 
 logs:
 	@tail $(LOG_ARGS) "$(log_file)"
 
+init:
+	@mise exec -- go run ./cmd/ccm-companion -data-dir "$(data_dir)" init
+
+migrate:
+	@if launchctl print "$(service)" >/dev/null 2>&1; then echo 'Run make stop before the upgrade.' >&2; exit 1; fi
+	@mise exec -- go run ./cmd/ccm-companion -data-dir "$(data_dir)" -port 8765 migrate
+
 backup:
-	@mise exec -- go run ./cmd/ccm-companion -data-dir "$(HOME)/.local/share/character-card-manager" backup
+	@mise exec -- go run ./cmd/ccm-companion -data-dir "$(data_dir)" backup
 
 restore:
 	@test -n "$$BACKUP" || { echo 'Usage: make restore BACKUP=/path/to/backup' >&2; exit 1; }
 	@if launchctl print "$(service)" >/dev/null 2>&1; then echo 'Run make stop before restoring.' >&2; exit 1; fi
-	@mise exec -- go run ./cmd/ccm-companion -data-dir "$(HOME)/.local/share/character-card-manager" -port 8765 restore "$$BACKUP"
+	@mise exec -- go run ./cmd/ccm-companion -data-dir "$(data_dir)" -port 8765 restore "$$BACKUP"

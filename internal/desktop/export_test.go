@@ -48,7 +48,7 @@ func TestDesktopExportWorkingAPNGAndPinnedLorebook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := library.SetCardRating(ctx, *receipt.CardID, "like"); err != nil {
+	if _, err := library.SetCardRating(ctx, *receipt.CardID, "like", ""); err != nil {
 		t.Fatal(err)
 	}
 	afterPath := filepath.Join(t.TempDir(), "after-rating.png")
@@ -59,7 +59,7 @@ func TestDesktopExportWorkingAPNGAndPinnedLorebook(t *testing.T) {
 	if err != nil || !bytes.Equal(beforeRating, afterRating) {
 		t.Fatalf("rating changed exported PNG bytes: %v", err)
 	}
-	draft, err := library.SaveLorebookDraft(ctx, *receipt.LorebookID, `{"name":"New lore","entries":[],"external_id":9007199254740993}`)
+	draft, err := library.SaveLorebookDraft(ctx, *receipt.LorebookID, `{"name":"New lore","entries":[],"external_id":9007199254740993}`, 1)
 	if err != nil || draft.Revision != 2 {
 		t.Fatalf("could not save lorebook draft: %+v, %v", draft, err)
 	}

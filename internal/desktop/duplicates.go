@@ -109,14 +109,14 @@ type DuplicateComparison struct {
 }
 
 func (l *Library) ScanDuplicates(ctx context.Context) (DuplicateScanResult, error) {
-	groups, err := l.client.ScanDuplicates(ctx)
+	groups, err := l.c().ScanDuplicates(ctx)
 	if err != nil {
 		return DuplicateScanResult{}, formatDuplicateScanError(err)
 	}
 	return DuplicateScanResult{
 		Groups:                   groups,
-		DuplicateReviewSupported: l.client.SupportsDuplicateReview(),
-		DuplicateMergeSupported:  l.client.SupportsDuplicateMerge(),
+		DuplicateReviewSupported: l.c().SupportsDuplicateReview(),
+		DuplicateMergeSupported:  l.c().SupportsDuplicateMerge(),
 	}, nil
 }
 
@@ -141,7 +141,7 @@ func (l *Library) CompareDuplicateCards(ctx context.Context, idA, idB string) (D
 		return DuplicateComparison{}, errors.New("select two different cards to compare")
 	}
 	var before store.DuplicateMergePreview
-	if l.client.SupportsDuplicateMerge() {
+	if l.c().SupportsDuplicateMerge() {
 		first, _, err := l.loadDuplicateSide(ctx, idA)
 		if err != nil {
 			return DuplicateComparison{}, err
@@ -156,7 +156,7 @@ func (l *Library) CompareDuplicateCards(ctx context.Context, idA, idB string) (D
 		} else if second.CoverAsset != nil {
 			cover = *second.CoverAsset
 		}
-		before, err = l.client.PreviewDuplicateMerge(ctx, idA, idB, cover)
+		before, err = l.c().PreviewDuplicateMerge(ctx, idA, idB, cover)
 		if err != nil {
 			return DuplicateComparison{}, err
 		}
@@ -169,9 +169,9 @@ func (l *Library) CompareDuplicateCards(ctx context.Context, idA, idB string) (D
 	if err != nil {
 		return DuplicateComparison{}, err
 	}
-	comparison := compareDuplicateCardValues(cardA, sideA, cardB, sideB, l.client.SupportsDuplicateReview())
-	if l.client.SupportsDuplicateMerge() {
-		after, err := l.client.PreviewDuplicateMerge(ctx, idA, idB, before.CoverAsset)
+	comparison := compareDuplicateCardValues(cardA, sideA, cardB, sideB, l.c().SupportsDuplicateReview())
+	if l.c().SupportsDuplicateMerge() {
+		after, err := l.c().PreviewDuplicateMerge(ctx, idA, idB, before.CoverAsset)
 		if err != nil {
 			return DuplicateComparison{}, err
 		}
@@ -184,7 +184,7 @@ func (l *Library) CompareDuplicateCards(ctx context.Context, idA, idB string) (D
 }
 
 func (l *Library) loadDuplicateSide(ctx context.Context, id string) (store.Card, DuplicateCardSide, error) {
-	card, err := l.client.GetCard(ctx, id)
+	card, err := l.c().GetCard(ctx, id)
 	if err != nil {
 		var httpErr *libraryclient.HTTPError
 		if errors.As(err, &httpErr) && httpErr.Status == http.StatusNotFound {
@@ -222,7 +222,7 @@ func (l *Library) loadDuplicateSide(ctx context.Context, id string) (store.Card,
 			PinnedRevision: card.Lorebook.PinnedRevision,
 			Revision:       card.Lorebook.Revision,
 		}
-		if book, err := l.client.GetLorebook(ctx, card.Lorebook.ID, &card.Lorebook.Revision); err != nil {
+		if book, err := l.c().GetLorebook(ctx, card.Lorebook.ID, &card.Lorebook.Revision); err != nil {
 			lore.Error = err.Error()
 		} else {
 			lore.Title = book.Title
@@ -230,7 +230,7 @@ func (l *Library) loadDuplicateSide(ctx context.Context, id string) (store.Card,
 		side.Lorebook = lore
 	}
 	for offset := 0; offset < maxComparisonImports; offset += 200 {
-		batch, err := l.client.ListImports(ctx, id, 200, offset)
+		batch, err := l.c().ListImports(ctx, id, 200, offset)
 		if err != nil {
 			side.ImportsError = err.Error()
 			break
@@ -264,8 +264,8 @@ func (l *Library) loadDuplicateSide(ctx context.Context, id string) (store.Card,
 			side.ImportsTruncated = true
 		}
 	}
-	if l.client.SupportsDuplicateReview() {
-		receipt, err := l.client.GetArdiaReceiptByCard(ctx, id)
+	if l.c().SupportsDuplicateReview() {
+		receipt, err := l.c().GetArdiaReceiptByCard(ctx, id)
 		if err != nil {
 			side.ArdiaError = err.Error()
 		} else if receipt != nil {

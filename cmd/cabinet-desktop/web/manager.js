@@ -694,7 +694,7 @@ async function setRating(choice) {
   likeButton.disabled = dislikeButton.disabled = true;
   $('back').disabled = $('edit-card').disabled = exportButton.disabled = deleteButton.disabled = true;
   try {
-    const saved = await SetCardRating(card.id, next);
+    const saved = await SetCardRating(card.id, next, card.rating || '');
     if (card !== currentCard) return;
     card.rating = saved.rating || '';
     const summary = cards.find(item => item.id === saved.id);
@@ -705,7 +705,20 @@ async function setRating(choice) {
     showRating(card.rating);
     notice(card.rating ? `Marked as ${card.rating === 'like' ? 'liked' : 'disliked'}.` : 'Rating cleared.');
   } catch (error) {
-    if (card === currentCard) notice(`Could not save the rating. ${errorText(error)}`, true);
+    // Another client can have changed the rating. Show the saved one before a retry.
+    const fresh = await GetCard(card.id).catch(() => null);
+    if (card === currentCard) {
+      if (fresh) {
+        card.rating = fresh.rating || '';
+        const summary = cards.find(item => item.id === card.id);
+        if (summary && (summary.rating || '') !== card.rating) {
+          summary.rating = card.rating;
+          gridChanged = true;
+        }
+        showRating(card.rating);
+      }
+      notice(`Could not save the rating. ${errorText(error)}`, true);
+    }
   } finally {
     ratingSaving = false;
     if (!deleting && !exporting) {

@@ -38,13 +38,17 @@ Run `make ci` from the repository root for the same checks and build as [GitHub 
 
 | Command | Result |
 |---|---|
-| `make check` | Verify Go modules, run `go vet` and race tests with the desktop tag, run Node tests, and test the updater on a temporary app. |
+| `make check` | Verify Go modules, run `go vet` and race tests with the desktop tag, run Node tests, and test install and update on temporary apps. |
 | `make build` | Build the desktop app and companion for this Mac. Sign both with ad hoc signatures. Verify the signatures and the DMG. |
 | `make ci` | Run `make check` before `make build`. A failed check stops the build. |
+| `make install-desktop` | Build, then install the app into `APP_DIR` (default `/Applications`) if it is absent. |
+| `make update-desktop` | Build, then replace the installed app atomically. |
+
+To use an existing disk image without a build, add `DMG=/path/to/image.dmg`.
 
 The build writes `dist/Character-Cabinet-0.0.0-macos-<arch>.dmg` by default. Use `CABINET_VERSION=0.1.0 make ci` for a versioned build. A successful build replaces the DMG for the same version and architecture.
 
-Neither the checks nor the build need an installed app, a running companion, or a live library. The build does not install software or restart services.
+Neither the checks nor the build need an installed app, a running companion, or a live library. The build does not install software or restart services. The build fails if the app bundle contains the source path or the home path.
 
 ### GitHub Actions
 
@@ -54,15 +58,32 @@ Download the **character-cabinet-macos** artifact from a successful run. The wor
 
 ### Companion in the DMG
 
-The DMG contains `Character Cabinet.app` and an Applications shortcut. The app includes `Contents/Helpers/ccm-companion` and third-party license files. The desktop does not start the companion or install a LaunchAgent.
+The DMG contains `Character Cabinet.app` and an Applications shortcut. The app includes `Contents/Helpers/ccm-companion` and third-party license files. Drag the app to Applications, then open it. You do not need Terminal.
 
-If a compatible companion already runs, use it. Do not start a second companion. Before you use a new companion with an existing library, [back up the library](#macos-companion-operations).
+The app checks the companion port first. It does not install a LaunchAgent or a browser extension.
 
-For a new installation without a companion, copy the app to Applications. Start the bundled companion in Terminal before you open the app:
+| State at launch | Result |
+|---|---|
+| A compatible companion answers. | The app uses it and leaves it running when you quit. |
+| No companion and no library exist. | The app asks before it creates a new, empty library. |
+| No companion runs and a library exists. | The app asks before it first starts the bundled companion. Later launches start it automatically. |
+| The library needs a schema upgrade. | The app asks, makes a backup, tests a restore, and then upgrades. |
+| The library ID differs from the remembered ID. | The app asks before it pairs with the new library. |
+| The paired library is missing, a LaunchAgent is installed but not running, or the port owner cannot be verified. | A recovery screen gives the reason. The app changes nothing. |
 
-```sh
-"/Applications/Character Cabinet.app/Contents/Helpers/ccm-companion"
-```
+The app stops only the companion that it started. That companion allows no browser origin, so Ardia cannot connect to it. For Ardia, install the [persistent companion](#macos-companion-operations).
+
+With `-port`, `-data-dir`, or `-library-id`, the app does not save settings and does not use the saved pairing or approval. It still honors a saved read-only choice. Add `-config-dir` to keep separate settings for that target.
+
+The app stores the library ID, your approval to start the companion, and your read-only choice in `~/.config/character-card-manager/desktop.json`. The file has mode `0600` in a `0700` directory. To forget a pairing, quit the app and remove that file.
+
+## Read-only mode
+
+Select the **Read-write** or **Read-only** badge to see the library location, the companion, and the reason. Use **Open read-only** or **Allow editing** there. The app saves this choice.
+
+Start the desktop with `-read-only` to prevent a change of that choice. In read-only mode, the Go client rejects every write, including imports and direct web view calls. The bundled companion then starts with its own `-read-only` flag, which opens the database without write access. Other clients of a running companion can still write.
+
+The app also opens read-only when the running companion lacks a current capability, including `edit_preconditions`. Update and restart that companion with the current build to edit. Ardia and other clients do not need to send the precondition fields.
 
 ## macOS companion operations
 
@@ -76,8 +97,18 @@ Run the commands in this section from the app source folder. Use `make -C /path/
 | Log file | `~/.local/state/character-card-manager/companion.log` |
 | Live database and assets | `~/.local/share/character-card-manager/` |
 | Pairing token | `~/.config/character-card-manager/pairing-token` |
+| Desktop preferences | `~/.config/character-card-manager/desktop.json` |
 | Listener | `127.0.0.1:8765` |
 | Extension origin | The `-origin` value in the LaunchAgent. It must match **Settings → Local companion** in the extension. |
+
+### Create or upgrade a library
+
+A companion start never creates or upgrades a library. It stops with an error instead.
+
+- Run `make init` once to create a new, empty library. It refuses a location that has library data.
+- Run `make stop`, then `make migrate`, then `make start` to apply a pending upgrade. The command makes a backup and tests a restore before the upgrade. It prints the backup path.
+
+Only one writing companion can use a library directory. It holds `companion.lock` in that directory. Older builds do not use this lock.
 
 ### Install, start, restart, and stop
 
@@ -117,7 +148,9 @@ If `launchctl` reports status 113, the LaunchAgent is not loaded. Use `make star
 make backup
 ```
 
-You can run the backup while the companion runs. The command prints the new `backup-*` directory under `~/.local/share/character-card-manager-backups/`. The directory contains `library.sqlite3` and `assets/`. The backup checks SQLite integrity and foreign keys. It copies the exact asset bytes in the database snapshot and checks each SHA-256.
+You can also select the mode badge in the desktop app, then **Back up library…**.
+
+You can run the backup while the companion runs. The command restores each new backup into a temporary directory to test it. It prints the new `backup-*` directory under `~/.local/share/character-card-manager-backups/`. The directory contains `library.sqlite3` and `assets/`. The backup checks SQLite integrity and foreign keys. It copies the exact asset bytes in the database snapshot and checks each SHA-256.
 
 The backup excludes the pairing token, LaunchAgent, binaries, and logs. Keep the backup private because it includes card data and private notes. Keep both the database and the `assets/` directory when you copy a backup to another disk. The targets do not schedule backups or remove older copies.
 
@@ -131,6 +164,18 @@ The backup excludes the pairing token, LaunchAgent, binaries, and logs. Keep the
 Restore requires the LaunchAgent to be unloaded and port 8765 to be free. Stop any manually started companion that uses this library before the restore. A database-only copy is not a full backup unless it also has every asset listed in the snapshot.
 
 Restore validates the backup before replacing the live library. It rejects a different library ID if it can read the current library ID. It does not change the pairing token. Changes made after the snapshot do not appear in the restored library.
+
+### Restore a backup from before library IDs
+
+A library older than schema v3 has no library ID. Its upgrade creates one, and the backup from before that upgrade does not have it. Restore then reports a different library. The check stays. To recover on purpose:
+
+1. Run `make stop` and quit the desktop app.
+2. Move the current library aside: `mv ~/.local/share/character-card-manager ~/.local/share/character-card-manager.upgraded`
+3. Run `make restore BACKUP='/path/to/backup-directory'`.
+4. Run `make start`, then open the desktop app and approve the pairing.
+5. Pair Ardia again. The restored library has a new ID.
+
+Keep the moved directory until you verify the restore.
 
 Restore prints the previous library's path under a `character-card-manager-pre-restore-*` directory next to the live library. Keep that directory until you verify the restore. If the restore stops during the directory move, do not start the companion. Locate the previous `library` directory first. If the live directory is missing, move that previous `library` directory to the live path before you start the companion.
 
@@ -165,25 +210,25 @@ If the companion is unavailable or serves a different library, the client return
 
 ### Start the desktop app
 
-Make sure the companion is running. See [macOS companion operations](#macos-companion-operations) if you need to start it. Open **Character Cabinet** from Applications or Spotlight. The app bundle is at `/Applications/Character Cabinet.app`.
+Open **Character Cabinet** from Applications or Spotlight. See [Companion in the DMG](#companion-in-the-dmg) for first-run setup.
 
-To run the current source instead, use this command from the app source folder:
+To run the current source instead, start a companion first. A source run has no bundled companion.
 
 ```sh
 mise exec -- go run -tags desktop ./cmd/cabinet-desktop
 ```
 
-The desktop command uses Wails v3 and needs the platform's native WebView build tools. The `desktop` tag keeps those tools optional for backend builds and tests. Go reads the existing XDG pairing-token file. The web view does not get the token, a companion URL, or direct filesystem access. Pass `-port` or `-config-dir` if the companion uses custom settings. To require the same library on a later launch, pass `-library-id` with the ID from the card count badge tooltip.
+The desktop command uses Wails v3 and needs the platform's native WebView build tools. The `desktop` tag keeps those tools optional for backend builds and tests. Go reads the existing XDG pairing-token file. The web view does not get the token, a companion URL, or direct filesystem access. Pass `-port`, `-config-dir`, or `-data-dir` if the companion uses custom settings. Pass `-library-id` to require one library. The app does not save that flag.
 
 ### Update the desktop app
 
 1. Quit the desktop app.
-2. Run `make update-desktop` from the app source folder.
+2. Run `make update-desktop` from the app source folder. Use `make install-desktop` if no app is installed.
 3. Open **Character Cabinet** from Applications.
 
 The updated app requires macOS 27.0 or later. The first update renames an existing `Character Card Manager.app` to `Character Cabinet.app`. Character Cabinet keeps the existing bundle identifier, XDG library and configuration paths, and Ardia pairing.
 
-The command builds and signs a copy before it replaces the installed bundle. It generates the Finder icon from the desktop app’s original [SVG mark](cmd/cabinet-desktop/web/card-mark.svg). A failed update leaves the installed bundle unchanged. The command does not change the library or restart the companion.
+The command builds the DMG, verifies the new bundle, and swaps the whole bundle atomically with [install-desktop.sh](scripts/install-desktop.sh). The build generates the Finder icon from the desktop app’s original [SVG mark](cmd/cabinet-desktop/web/card-mark.svg). A failed update leaves the installed bundle unchanged. The command does not change the library, the preferences, or the companion service.
 
 ### Appearance
 
@@ -207,13 +252,13 @@ Select **Like** or **Dislike** in a card preview. Select the active button again
 
 Deleting a card keeps its rating in the library. A later import can reconnect it using matching original asset, card content, or source identity. Content matching uses a projection of card fields, not the complete document. Different cards can match the same source or content. The newest matching detached rating is used. Clearing a rating also removes matching detached ratings. Merging duplicates keeps the survivor's rating and deletes the other card's rating record.
 
-**Back up the library before starting a companion with ratings.** The companion upgrades the database to v7. Older companion builds cannot open the upgraded database. Library backups include rating records. Restoring a backup replaces later rating changes.
+**Ratings need database schema v7.** See [Create or upgrade a library](#create-or-upgrade-a-library). Older companion builds cannot open the upgraded database. Library backups include rating records. Restoring a backup replaces later rating changes.
 
 ### Import and export
 
 Use **Save to Manager** in the updated Ardia extension to save images from Chub, CharacterHub, BotBooru, Wyvern, and AICharacterCards. For BotBooru, the save includes the character’s alternate images. For AICharacterCards, it includes the site-hosted artwork and description images. Select **Gallery** beside the card cover to open the collapsed gallery. Select a section title in the card preview to open or close that section. Select a gallery image to open the image viewer. Select **Actual size** to inspect pixels at their saved size. Use the on-screen arrows or the Left and Right Arrow keys to move between images. Select one or more images and confirm **Remove selected** to remove them from that card. Save from the source page again to restore the available images. Reopen the preview if you save a gallery while the preview is open. Save an existing card again to add its gallery without creating another card. **Export PNG** does not include gallery images.
 
-**Back up the library before starting the new companion.** It upgrades the database to v6 for saved presets and standalone lorebook duplicate checks. Older companion builds cannot open the upgraded database. The upgrade preserves v5 gallery links.
+Saved presets and standalone lorebook duplicate checks need database schema v6. Older companion builds cannot open an upgraded database. The upgrade preserves v5 gallery links.
 
 The [browser extension](https://github.com/atayarani/character-cabinet-extension) can save standalone lorebooks from Chub, CharacterHub and BotBooru. Open **Lorebooks** in the desktop app to view them. For Chub and CharacterHub presets, use **Presets** in the extension to download the saved JSON.
 
@@ -350,15 +395,15 @@ JSON requests use `Content-Type: application/json`. Asset upload and retrieval a
 | `GET /v1/cards/{id}/ardia-receipt` | Read the legacy Ardia copy receipt (`source_id`, `card_id`, `metadata`, `copied_at`) linked to a card ID, omitting `payload_sha256`. Returns 404 when no receipt exists. Health reports `duplicate_review: 1` when supported. |
 | `GET /v1/cards/{id}/concepts` | Returns up to 24 indexed card summaries in text-similarity order. Returns `[]` if unavailable. The response contains no source text, vectors, or scores. Health reports `similar_concepts: 1` when configured. |
 | `GET /v1/cards/{id}` | Get a card summary, its document, and its resolved lorebook ID and revision. |
-| `PATCH /v1/cards/{id}` | Independently change `document`, `cover_asset`, or `lorebook`. An optional `if_edit_version` from the card read rejects the patch with 409 if the card text or private metadata changed. Use a SHA-256 for the cover, or `null` to clear it. The book link is `{id, pinned_revision?}` (omitting the pin follows the latest), or `null` to detach. Omitted fields stay unchanged. |
-| `PUT /v1/cards/{id}/rating` | Requires `card_ratings: 1` in `GET /v1/health`. Accepts `{"rating": "like" | "dislike" | null}` to set, switch, or clear a card's rating without changing `updated_at`, `edit_version`, or exported PNG bytes. Returns the updated card. Clearing deletes the card's rating record and any detached matching records. |
+| `PATCH /v1/cards/{id}` | Independently change `document`, `cover_asset`, or `lorebook`. An optional `if_edit_version` from the card read rejects the patch with 409 if the card text or private metadata changed. An optional `if_lorebook` (the link from the card read, or `null`) rejects the patch with 409 if the link changed. It needs `edit_preconditions: 1`. Use a SHA-256 for the cover, or `null` to clear it. The book link is `{id, pinned_revision?}` (omitting the pin follows the latest), or `null` to detach. Omitted fields stay unchanged. |
+| `PUT /v1/cards/{id}/rating` | Requires `card_ratings: 1` in `GET /v1/health`. Accepts `{"rating": "like" | "dislike" | null}` and an optional `if_rating` with the same values. A different current rating returns 409. `if_rating` needs `edit_preconditions: 1`. The request can set, switch, or clear a card's rating without changing `updated_at`, `edit_version`, or exported PNG bytes. Returns the updated card. Clearing deletes the card's rating record and any detached matching records. |
 | `GET /v1/ratings` | List durable rating records (`id`, `card_id`, `card_title`, `rating`, `rated_at`), including detached records where `card_id` is `null` after card deletion. Supports `limit`, `offset`, and optional `?rating=like` or `?rating=dislike`. |
 | `POST /v1/cards/{id}/png` | Streams a PNG or APNG for the saved card and its linked lorebook revision. Accepts `{creator?}` to replace the creator in the export only. Never writes to the library. |
 | `DELETE /v1/cards/{id}` | Deletes the working card, not its original assets or lorebooks. A rated card leaves a detached rating record that re-links when a matching card is imported again. |
 | `POST /v1/cards/{id}/gallery/remove` | Accepts `{assets:[sha256,...]}` and returns the remaining gallery hashes in order. Removes only the selected links, not the stored files or links on other cards. |
 | `GET /v1/lorebooks`, `POST /v1/lorebooks` | List standalone and extracted lorebooks or create a new one with `{document}`. |
 | `GET /v1/lorebooks/{id}` | Read latest, or request `?revision=N` to load a snapshot. When known, `origin` gives `card_title`, `kind` (`imported`, `included`, or `inferred`), and `card_id` if the card still exists. |
-| `POST /v1/lorebooks/{id}/revisions` | Append `{document}` as a new revision, without changing older snapshots. |
+| `POST /v1/lorebooks/{id}/revisions` | Append `{document}` as a new revision, without changing older snapshots. An optional `if_revision` returns 409 if it is not the latest revision. It needs `edit_preconditions: 1`. |
 
 ### Extension import contract
 
@@ -375,7 +420,7 @@ Files are deduplicated by bytes, not cards. Keep ordinary import duplicate detec
 
 ### Use the companion as Ardia's active library
 
-This section describes the historical **2.0.3.8 source candidate**. Use the [compatibility workspace](../character-card-manager-compat/README.md#ardia-fork--botbooru) for newer Ardia candidates. The v3 database migration backfills private metadata from copy receipts. The current companion also runs later migrations.
+This section describes the historical **2.0.3.8 source candidate**. Use the [compatibility workspace](../character-card-manager-compat/README.md#ardia-fork--botbooru) for newer Ardia candidates. The v3 database migration backfills private metadata from copy receipts. Use `ccm-companion migrate` to run the pending migrations.
 
 1. Back up the browser library and any existing app library.
 2. Close other Manager tabs and finish pending imports.
@@ -392,7 +437,7 @@ The library UI still loads card text for its existing filters and token estimate
 
 ### Copy an Ardia library before cutover
 
-The same-ID Ardia **2.0.3.7 source candidate** has a **Copy to local companion** page under Settings → paired-folder settings. It is separate from the existing card store and doesn't change which database the extension uses. Check it first in a disposable profile. This service upgrades an existing v1 SQLite store to v2 to add copy receipts; back up any existing app library before using the updated service with it.
+The same-ID Ardia **2.0.3.7 source candidate** has a **Copy to local companion** page under Settings → paired-folder settings. It is separate from the existing card store and doesn't change which database the extension uses. Check it first in a disposable profile. Copy receipts need schema v2 or later. Run `ccm-companion migrate` for an older store.
 
 1. Start the companion with the exact extension origin (see above).
 2. In the extension, choose **Preview copy**. The preview reads cards one at a time without upgrading or writing IndexedDB. It does not contact the companion.

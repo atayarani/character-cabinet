@@ -96,7 +96,7 @@ func TestClientAgainstCompanion(t *testing.T) {
 	if err != nil || card.Lorebook == nil || card.Lorebook.ID != book.ID || card.CoverAsset == nil || *card.CoverAsset != a.SHA256 {
 		t.Fatalf("patch did not preserve unspecified fields: %+v, %v", card, err)
 	}
-	revised, err := client.ReviseLorebook(ctx, book.ID, json.RawMessage(`{"name":"Updated lore","entries":[]}`))
+	revised, err := client.ReviseLorebook(ctx, book.ID, json.RawMessage(`{"name":"Updated lore","entries":[]}`), nil)
 	if err != nil || revised.Revision != 2 {
 		t.Fatalf("revise lorebook: %+v, %v", revised, err)
 	}
