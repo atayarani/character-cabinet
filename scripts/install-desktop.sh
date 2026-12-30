@@ -23,7 +23,7 @@ verify() {
 }
 # Ask for the executables in use, not process names: a process can be started
 # through a link or another spelling of the path.
-running() { [[ -n $(lsof -t -a -d txt +D "$app/Contents" 2>/dev/null) ]]; }
+running() { [[ -n $(/usr/sbin/lsof -t -a -d txt +D "$app/Contents" 2>/dev/null) ]]; }
 # Flag 2 swaps two paths atomically. Flag 4 refuses to overwrite.
 rename_path() {
   swift -e 'import Darwin
