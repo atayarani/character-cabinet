@@ -1,7 +1,9 @@
 // Canonical source. Copy to character-cabinet-extension/extension/tagsearch.js.
-const normalize = text => text.normalize('NFKC').trim().toLowerCase();
+// Desktop Kit v0.4.0 (b3214d4) · web/tags/tags.mjs
+import { createTagFilterState, mountTagFilter, mountTagList, sortTags, tagKey } from './tags.js';
+
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
-const byLabel = (a, b) => collator.compare(a.label, b.label) || (a.key < b.key ? -1 : 1);
+const byLabel = (a, b) => collator.compare(a.label, b.label) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 const byCount = (a, b) => b.count - a.count || byLabel(a, b);
 const number = new Intl.NumberFormat();
 // Fewer cards or a smaller lift is too weak to call a relationship.
@@ -22,13 +24,13 @@ export function buildTagIndex(cards) {
     const tags = new Set();
     for (const tag of Array.isArray(card.tags) ? card.tags : []) {
       if (typeof tag !== 'string') continue;
-      const key = normalize(tag);
+      const key = tagKey(tag);
       if (!key) continue;
       if (!labels.has(key)) labels.set(key, tag.trim());
       tags.add(key);
     }
     for (const key of tags) totals.set(key, (totals.get(key) ?? 0) + 1);
-    return {card, tags, title: normalize(card.title ?? '')};
+    return {card, tags, title: tagKey(card.title ?? '')};
   });
 
   const countTags = matches => {
@@ -41,16 +43,17 @@ export function buildTagIndex(cards) {
 
   return {
     size: labels.size,
+    all: () => [...totals].map(([key, count]) => ({key, count, label: labels.get(key)})),
     // Whole-library counts. Tags on only one card stay hidden until the user searches.
     list(query, order) {
-      const term = normalize(query);
+      const term = tagKey(query);
       const tags = [];
       let hidden = 0;
       for (const [key, count] of totals) {
         if (!term && count === 1) hidden++;
         else if (key.includes(term)) tags.push({key, count, label: labels.get(key)});
       }
-      return {tags: tags.sort(order === 'name' ? byLabel : byCount), hidden};
+      return {tags: sortTags(tags, order), hidden};
     },
     // Rank by how far the count exceeds a random draw of the same size (hypergeometric z-score).
     related(matches, filters, limit = 8) {
@@ -97,15 +100,15 @@ export function buildTagIndex(cards) {
       }));
     },
     match(title, filters) {
-      const words = normalize(title).split(/\s+/).filter(Boolean);
+      const words = tagKey(title).split(/\s+/).filter(Boolean);
       const active = [...filters];
       return entries.filter(entry => words.every(word => entry.title.includes(word)) &&
         active.every(([key, mode]) => entry.tags.has(key) === (mode === 'include')));
     },
     suggest(matches, query, filters) {
-      const term = normalize(query);
-      return [...countTags(matches)].filter(([key]) => !filters.has(key) && key.includes(term))
-        .map(([key, count]) => ({key, count, label: labels.get(key)})).sort(byCount);
+      const term = tagKey(query);
+      return sortTags([...countTags(matches)].filter(([key]) => !filters.has(key) && key.includes(term))
+        .map(([key, count]) => ({key, count, label: labels.get(key)})), 'count');
     }
   };
 }
@@ -151,7 +154,7 @@ export function mountSimilarCards(root, text, tile, {summary: summaryClass, butt
 
 // The client owns navigation: open(tag) shows one tag as a new view, back() returns, canGoBack() reports the state.
 export function mountTagSearch(root, title, change, text, {open, back, canGoBack}, classes = {}) {
-  const filters = new Map();
+  const filters = createTagFilterState();
   let index = buildTagIndex([]);
   let matches = [];
   const button = (parent, label, action) => {
@@ -163,21 +166,12 @@ export function mountTagSearch(root, title, change, text, {open, back, canGoBack
   };
   const choice = (parent, {label, count}, action) =>
     button(add(parent, 'li'), `${label} (${number.format(count)})`, action);
-  // Enter picks the first result. The down arrow moves into the results.
-  const pickFirst = list => event => {
-    if (event.isComposing || !['ArrowDown', 'Enter'].includes(event.key)) return;
-    const first = list.querySelector('button');
-    if (!first) return;
-    event.preventDefault();
-    if (event.key === 'Enter') first.click();
-    else first.focus();
-  };
 
   const backButton = button(root, '', () => back());
   const explore = button(root, '', () => {
     exploreQuery.value = '';
     dialog.showModal();
-    renderExplorer();
+    tagList.render();
   });
   explore.setAttribute('aria-haspopup', 'dialog');
   backButton.hidden = true;
@@ -214,77 +208,66 @@ export function mountTagSearch(root, title, change, text, {open, back, canGoBack
   exploreMessage.setAttribute('role', 'status');
   const exploreTags = add(dialog, 'ul', 'tag-explorer-list');
 
-  function renderExplorer() {
-    if (!dialog.open) return;
-    const {tags, hidden} = index.list(exploreQuery.value, order.value);
-    const rows = root.ownerDocument.createDocumentFragment();
-    for (const tag of tags) {
-      choice(rows, tag, () => {
-        dialog.close();
-        open(tag.label);
-      });
-    }
-    exploreTags.replaceChildren(rows);
-    exploreTags.scrollTop = 0;
-    exploreMessage.textContent = hidden ? text('singleTags').replace('{count}', number.format(hidden)) :
-      tags.length ? '' : text('noTagsMatch');
-  }
+  const tagFilter = mountTagFilter({
+    panel,
+    input: query,
+    mode,
+    suggestions: choices,
+    message,
+    active,
+    state: filters,
+    limit: 12,
+    suggestionTag: 'li',
+    classes: {button: classes.button, chip: classes.button, suggestion: classes.button},
+    allowCustom: false,
+    isAvailable: () => !root.hidden,
+    onChange: change,
+    onFocus: () => (panel.open ? query : summary).focus(),
+    labels: (key, ...args) => {
+      if (key === 'noTags') return text('noTagsMatch');
+      if (key === 'suggestionAria') return `${args[0]}: ${args[1]} (${number.format(args[2])})`;
+      if (key === 'chipText') return `${args[0]}: ${args[1]}`;
+      if (key === 'chipAria') return `${text('removeTag')}: ${args[0]}: ${args[1]}`;
+      return text(key);
+    },
+    doc: root.ownerDocument,
+  });
+
+  const tagList = mountTagList({
+    search: exploreQuery,
+    sort: order,
+    list: exploreTags,
+    status: exploreMessage,
+    classes: {button: classes.button},
+    hideSingleWithoutQuery: true,
+    enterPicksFirst: true,
+    isOpen: () => dialog.open,
+    onSelect: tag => {
+      dialog.close();
+      open(tag.label);
+    },
+    statusText: ({tags, hidden}) => hidden ? text('singleTags').replace('{count}', number.format(hidden)) :
+      tags.length ? '' : text('noTagsMatch'),
+    doc: root.ownerDocument,
+  });
 
   function renderRelated() {
     const tags = filters.size ? index.related(matches, filters) : [];
     related.hidden = !tags.length;
     relatedTags.replaceChildren();
     for (const tag of tags) {
-      const control = choice(relatedTags, tag, () => setFilter(tag.key, {label: tag.label, mode: 'include'}));
+      const control = choice(relatedTags, tag, () => {
+        filters.add(tag.label, 'include');
+        tagFilter.renderFilters();
+        change();
+        (panel.open ? query : summary).focus();
+      });
       control.setAttribute('aria-label', `${text('includeTag')}: ${control.textContent}`);
     }
   }
 
-  function setFilter(key, filter) {
-    if (filter) filters.set(key, filter);
-    else filters.delete(key);
-    renderFilters();
-    change();
-    (panel.open ? query : summary).focus();
-  }
-
-  function renderChoices() {
-    if (!panel.open || root.hidden) return;
-    const suggestions = index.suggest(matches, query.value, filters);
-    choices.replaceChildren();
-    for (const tag of suggestions.slice(0, 12)) {
-      const control = choice(choices, tag, () => {
-        query.value = '';
-        setFilter(tag.key, {label: tag.label, mode: mode.value});
-      });
-      control.setAttribute('aria-label', `${mode.selectedOptions[0].textContent}: ${control.textContent}`);
-    }
-    message.textContent = !suggestions.length ? text('noTagsMatch') :
-      suggestions.length > 12 ? text('moreTags') : '';
-  }
-
-  function renderFilters() {
-    active.replaceChildren();
-    active.hidden = filters.size === 0;
-    for (const [key, {label, mode}] of filters) {
-      const caption = `${text(mode === 'include' ? 'includeTag' : 'excludeTag')}: ${label}`;
-      const chip = button(active, `${caption} ×`, () => setFilter(key));
-      chip.setAttribute('aria-label', `${text('removeTag')}: ${caption}`);
-    }
-    if (filters.size) button(active, text('clearTags'), () => {
-      filters.clear();
-      renderFilters();
-      change();
-      (panel.open ? query : summary).focus();
-    });
-  }
-
-  panel.ontoggle = query.oninput = mode.onchange = renderChoices;
-  query.onkeydown = pickFirst(choices);
-  exploreQuery.oninput = order.onchange = renderExplorer;
-  exploreQuery.onkeydown = pickFirst(exploreTags);
   // The close event arrives late. Keep the list if the dialog is open again.
-  dialog.onclose = () => { if (!dialog.open) exploreTags.replaceChildren(); };
+  dialog.onclose = () => { if (!dialog.open) tagList.clear(); };
 
   const relabel = () => {
     summary.textContent = text('tagFilters');
@@ -306,43 +289,46 @@ export function mountTagSearch(root, title, change, text, {open, back, canGoBack
     exploreTags.setAttribute('aria-label', explore.textContent);
     relatedTitle.textContent = text('oftenTogether');
     relatedTags.setAttribute('aria-label', relatedTitle.textContent);
-    renderFilters();
-    renderChoices();
+    tagFilter.relabel();
     renderRelated();
-    renderExplorer();
+    tagList.render();
   };
   relabel();
 
   return {
     setCards(cards) {
       index = buildTagIndex(cards);
-      renderExplorer();
+      tagList.setTags(index.all());
     },
     setLoading(loading) {
       root.hidden = loading || (!index.size && !filters.size);
     },
     similar: id => index.similar(id),
     get active() { return filters.size > 0; },
-    get state() { return {title: title.value, filters: new Map(filters)}; },
+    get state() {
+      return {
+        title: title.value,
+        filters: new Map(filters.entries().map(([key, entry]) => [key, {label: entry.name, mode: entry.mode}])),
+      };
+    },
     // Neither method renders the cards. The client sets the page first.
     restore(state) {
       if (dialog.open) dialog.close();
       title.value = state.title;
-      filters.clear();
-      for (const [key, filter] of state.filters) filters.set(key, filter);
-      renderFilters();
+      filters.replace(state.filters, false);
+      tagFilter.renderFilters();
     },
     select(tag) {
-      const key = normalize(tag);
+      const key = tagKey(tag);
       this.restore({title: '', filters: new Map(key ? [[key, {label: tag.trim(), mode: 'include'}]] : [])});
     },
     match() {
-      matches = index.match(title.value, [...filters].map(([key, filter]) => [key, filter.mode]));
+      matches = index.match(title.value, filters.entries().map(([key, entry]) => [key, entry.mode]));
       root.hidden = !index.size && !filters.size;
       const wasFocused = root.ownerDocument.activeElement === backButton;
       backButton.hidden = !canGoBack();
       if (wasFocused && backButton.hidden) explore.focus();
-      renderChoices();
+      tagFilter.setSuggestions(index.suggest(matches, '', new Map()));
       renderRelated();
       return matches.map(({card}) => card);
     },
