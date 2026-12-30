@@ -1,4 +1,4 @@
-import { DeleteCard, GetCard, GetLorebook, GetSimilarConcepts, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
+import { DeleteCard, GetCard, GetLorebook, GetSimilarConcepts, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits, SetCardRating } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
 import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
 import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
 import { openDuplicates } from './duplicates.js';
@@ -10,6 +10,7 @@ const $ = id => document.getElementById(id);
 const list = $('card-grid');
 const search = $('search');
 const sort = $('sort');
+const ratingFilter = $('rating-filter');
 const tagSearch = mountTagSearch($('tag-filters'), search, resetPage, key => ({
   tagFilters: 'Tag filters', searchTags: 'Search tags', tagAction: 'Tag action',
   includeTag: 'Include', excludeTag: 'Exclude', tagSuggestions: 'Tag suggestions',
@@ -61,6 +62,9 @@ let gridChanged = false;
 let importing = false;
 let exporting = false;
 let deleting = false;
+let ratingSaving = false;
+const likeButton = $('rate-like');
+const dislikeButton = $('rate-dislike');
 const exportButton = $('export-png');
 const deleteButton = $('delete-card');
 const importCardsButton = $('import-cards');
@@ -130,15 +134,22 @@ function artwork(asset, title, thumbnail) {
 
 function renderGrid() {
   const order = sort.value;
-  const matches = tagSearch.match();
+  const rating = ratingFilter.value;
+  const matches = tagSearch.match().filter(card => {
+    if (rating === 'like') return card.rating === 'like';
+    if (rating === 'dislike') return card.rating === 'dislike';
+    if (rating === 'unrated') return !card.rating;
+    return true;
+  });
   matches.sort((a, b) => (order === 'title' ? 0 : b[order] - a[order]) || compareNames(a.title, b.title));
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   page = Math.min(page, pages - 1);
 
-  stats.textContent = search.value.trim() || tagSearch.active ? `${matches.length} of ${cards.length} cards` : `${cards.length} cards`;
+  const filtered = Boolean(search.value.trim() || tagSearch.active || (rating && rating !== 'all'));
+  stats.textContent = filtered ? `${matches.length} of ${cards.length} cards` : `${cards.length} cards`;
   status.hidden = matches.length !== 0;
   status.classList.remove('is-error');
-  status.textContent = cards.length ? 'No cards match this search.' : 'Your library has no cards yet.';
+  status.textContent = cards.length ? 'No cards match this filter.' : 'Your library has no cards yet.';
   $('pager').hidden = pages === 1;
   $('page-count').textContent = `Page ${page + 1} of ${pages}`;
   $('previous').disabled = page === 0;
@@ -155,6 +166,9 @@ function renderGrid() {
       element('span', 'card-name', card.title),
       element('span', 'card-date', order === 'created_at' ? `Imported ${date(card.created_at)}` : `Edited ${date(card.updated_at)}`),
     );
+    if (card.rating === 'like' || card.rating === 'dislike') {
+      info.append(element('span', `card-rating card-rating--${card.rating}`, card.rating === 'like' ? 'Liked' : 'Disliked'));
+    }
     button.append(artwork(card.cover_asset, card.title, true), info);
     button.addEventListener('click', () => void openCard(card, button));
     item.append(button);
@@ -169,7 +183,7 @@ function disableLibraryActions(disabled) {
 
 async function refresh() {
   disableLibraryActions(true);
-  search.disabled = sort.disabled = true;
+  search.disabled = sort.disabled = ratingFilter.disabled = true;
   tagSearch.setLoading(true);
   $('pager').hidden = stats.hidden = true;
   list.replaceChildren();
@@ -189,7 +203,7 @@ async function refresh() {
     page = 0;
     stats.title = `Library ID: ${id}`;
     stats.hidden = false;
-    search.disabled = sort.disabled = false;
+    search.disabled = sort.disabled = ratingFilter.disabled = false;
     renderGrid();
     if (currentCard && !$('card-preview').hidden) void loadConcepts(currentCard.id);
   } catch (error) {
@@ -402,9 +416,15 @@ function showGallery(card) {
   }));
 }
 
+function showRating(rating = '') {
+  likeButton.setAttribute('aria-pressed', String(rating === 'like'));
+  dislikeButton.setAttribute('aria-pressed', String(rating === 'dislike'));
+}
+
 function showCard(card) {
   const d = cardData(card);
   $('card-title').textContent = card.title;
+  showRating(card.rating);
   const note = card.metadata?.privateNote;
   $('private-note-preview').hidden = typeof note !== 'string' || !note.trim();
   $('private-note-text').textContent = $('private-note-preview').hidden ? '' : note;
@@ -482,6 +502,8 @@ async function openCard(summary, button) {
   $('detail').hidden = false;
   $('card-preview').hidden = true;
   $('save-notice').hidden = true;
+  showRating();
+  likeButton.disabled = dislikeButton.disabled = true;
   $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = true;
   $('detail-status').hidden = false;
   $('detail-status').classList.remove('is-error');
@@ -496,6 +518,7 @@ async function openCard(summary, button) {
     $('card-info-details').open = $('private-note-preview').open = $('card-lorebook').open = true;
     showCard(card);
     currentCard = card;
+    likeButton.disabled = dislikeButton.disabled = ratingSaving;
     $('detail-status').hidden = true;
     $('card-preview').hidden = false;
     $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = false;
@@ -588,7 +611,7 @@ function hasDraft() {
 }
 
 function leaveEditor(action) {
-  if (saving || exporting || deleting || discardDialog.open || deleteDialog.open) return;
+  if (saving || exporting || deleting || ratingSaving || discardDialog.open || deleteDialog.open) return;
   if (!editor.hidden && hasDraft()) {
     discardAction = action;
     discardDialog.returnValue = '';
@@ -663,13 +686,43 @@ function notice(text, error = false) {
   node.hidden = false;
 }
 
+async function setRating(choice) {
+  if (!currentCard || ratingSaving || exporting || deleting || !editor.hidden) return;
+  const card = currentCard;
+  const next = card.rating === choice ? '' : choice;
+  ratingSaving = true;
+  likeButton.disabled = dislikeButton.disabled = true;
+  $('back').disabled = $('edit-card').disabled = exportButton.disabled = deleteButton.disabled = true;
+  try {
+    const saved = await SetCardRating(card.id, next);
+    if (card !== currentCard) return;
+    card.rating = saved.rating || '';
+    const summary = cards.find(item => item.id === saved.id);
+    if (summary && (summary.rating || '') !== card.rating) {
+      summary.rating = card.rating;
+      gridChanged = true;
+    }
+    showRating(card.rating);
+    notice(card.rating ? `Marked as ${card.rating === 'like' ? 'liked' : 'disliked'}.` : 'Rating cleared.');
+  } catch (error) {
+    if (card === currentCard) notice(`Could not save the rating. ${errorText(error)}`, true);
+  } finally {
+    ratingSaving = false;
+    if (!deleting && !exporting) {
+      likeButton.disabled = dislikeButton.disabled = false;
+      $('back').disabled = $('edit-card').disabled = exportButton.disabled = deleteButton.disabled = false;
+    }
+  }
+}
+
 async function deleteCurrentCard() {
-  if (!currentCard || deleting || exporting || !editor.hidden) return;
+  if (!currentCard || deleting || exporting || ratingSaving || !editor.hidden) return;
   const card = currentCard;
 
   deleting = true;
   deleteButton.disabled = $('back').disabled = $('edit-card').disabled = exportButton.disabled =
-    $('open-linked-book').disabled = $('manage-linked-book').disabled = true;
+    $('open-linked-book').disabled = $('manage-linked-book').disabled =
+    likeButton.disabled = dislikeButton.disabled = true;
   notice(`Deleting ${card.title}…`);
   try {
     await DeleteCard(card.id);
@@ -680,6 +733,7 @@ async function deleteCurrentCard() {
     deleting = false;
     deleteButton.disabled = $('back').disabled = $('edit-card').disabled = exportButton.disabled =
       $('open-linked-book').disabled = $('manage-linked-book').disabled = false;
+    likeButton.disabled = dislikeButton.disabled = ratingSaving;
     deleteButton.focus();
   }
   cards = cards.filter(item => item.id !== card.id);
@@ -690,10 +744,11 @@ async function deleteCurrentCard() {
 }
 
 async function exportPNG() {
-  if (!currentCard || !editor.hidden || exporting) return;
+  if (!currentCard || !editor.hidden || exporting || ratingSaving) return;
   exporting = true;
   exportButton.disabled = deleteButton.disabled = $('edit-card').disabled = $('back').disabled =
-    $('open-linked-book').disabled = $('manage-linked-book').disabled = true;
+    $('open-linked-book').disabled = $('manage-linked-book').disabled =
+    likeButton.disabled = dislikeButton.disabled = true;
   $('save-notice').hidden = true;
   try {
     if (await ExportPNG(currentCard.id)) notice('PNG exported.');
@@ -703,6 +758,7 @@ async function exportPNG() {
     exporting = false;
     exportButton.disabled = deleteButton.disabled = $('edit-card').disabled = $('back').disabled =
       $('open-linked-book').disabled = $('manage-linked-book').disabled = false;
+    likeButton.disabled = dislikeButton.disabled = ratingSaving;
     exportButton.focus();
   }
 }
@@ -781,6 +837,9 @@ function leaveTag() {
 
 search.addEventListener('input', resetPage);
 sort.addEventListener('change', resetPage);
+ratingFilter.addEventListener('change', resetPage);
+likeButton.addEventListener('click', () => void setRating('like'));
+dislikeButton.addEventListener('click', () => void setRating('dislike'));
 $('previous').addEventListener('click', () => {
   --page;
   renderGrid();
@@ -904,7 +963,7 @@ document.addEventListener('keydown', event => {
   leaveEditor(editor.hidden ? leaveCard : stopEdit);
 });
 window.addEventListener('beforeunload', event => {
-  if (saving || exporting || deleting || hasDraft() || hasLorebookDraft()) {
+  if (saving || exporting || deleting || ratingSaving || hasDraft() || hasLorebookDraft()) {
     event.preventDefault();
     event.returnValue = true;
   }

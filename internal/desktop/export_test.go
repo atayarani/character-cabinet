@@ -34,12 +34,30 @@ func TestDesktopExportWorkingAPNGAndPinnedLorebook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = library.PatchCard(ctx, *receipt.CardID, store.CardPatch{
+	if _, err := library.PatchCard(ctx, *receipt.CardID, store.CardPatch{
 		Document: json.RawMessage(`{"char_name":"Working card","custom":{"keep":true}}`),
 		Metadata: json.RawMessage(`{"privateNote":"Do not export"}`),
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	beforePath := filepath.Join(t.TempDir(), "before-rating.png")
+	if err := desktop.ExportCardPNG(ctx, client, *receipt.CardID, beforePath); err != nil {
+		t.Fatal(err)
+	}
+	beforeRating, err := os.ReadFile(beforePath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := library.SetCardRating(ctx, *receipt.CardID, "like"); err != nil {
+		t.Fatal(err)
+	}
+	afterPath := filepath.Join(t.TempDir(), "after-rating.png")
+	if err := desktop.ExportCardPNG(ctx, client, *receipt.CardID, afterPath); err != nil {
+		t.Fatal(err)
+	}
+	afterRating, err := os.ReadFile(afterPath)
+	if err != nil || !bytes.Equal(beforeRating, afterRating) {
+		t.Fatalf("rating changed exported PNG bytes: %v", err)
 	}
 	draft, err := library.SaveLorebookDraft(ctx, *receipt.LorebookID, `{"name":"New lore","entries":[],"external_id":9007199254740993}`)
 	if err != nil || draft.Revision != 2 {
@@ -72,8 +90,8 @@ func TestDesktopExportWorkingAPNGAndPinnedLorebook(t *testing.T) {
 		t.Fatalf("cannot import exported card: %+v", results)
 	}
 	card, err := library.GetCard(ctx, results[0].ID)
-	if err != nil || card.Title != "Working card" || len(card.Metadata) != 0 || card.Lorebook == nil || !bytes.Contains(card.Document, []byte(`"custom":{"keep":true}`)) {
-		t.Fatalf("export lost working fields or included private metadata: %+v, %v", card, err)
+	if err != nil || card.Title != "Working card" || len(card.Metadata) != 0 || card.Lorebook == nil || !bytes.Contains(card.Document, []byte(`"custom":{"keep":true}`)) || bytes.Contains(card.Document, []byte("rating")) || bytes.Contains(exported, []byte("rating")) {
+		t.Fatalf("export lost working fields or included private metadata or rating: %+v, %v", card, err)
 	}
 	book, err := library.GetLorebook(ctx, card.Lorebook.ID, &card.Lorebook.Revision)
 	if err != nil || book.Title != "Pinned lore" {

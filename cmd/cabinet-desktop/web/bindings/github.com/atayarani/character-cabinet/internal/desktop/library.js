@@ -233,6 +233,17 @@ export function ScanDuplicates() {
     }));
 }
 
+/**
+ * @param {string} id
+ * @param {string} rating
+ * @returns {$CancellablePromise<store$0.Card>}
+ */
+export function SetCardRating(id, rating) {
+    return $Call.ByID(2972747480, id, rating).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType1($result);
+    }));
+}
+
 // Private type creation functions
 const $$createType0 = $models.DuplicateComparison.createFrom;
 const $$createType1 = store$0.Card.createFrom;

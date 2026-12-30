@@ -107,6 +107,9 @@ func (s *Store) CopyArdiaCard(ctx context.Context, sourceID string, copy ArdiaCa
 		if err := setCardMetadata(ctx, tx, sourceID, copy.Metadata); err != nil {
 			return err
 		}
+		if err := relinkCardRating(ctx, tx, sourceID, ratingKeys(doc, book, nil, nil, copy.Metadata)); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, "INSERT INTO ardia_copies VALUES (?, ?, ?, ?, ?)",
 			sourceID, sourceID, fingerprint, string(copy.Metadata), now())
 		return err

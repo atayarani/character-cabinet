@@ -55,8 +55,8 @@ func TestPairingAndOrigin(t *testing.T) {
 	if p.Code != 204 || p.Header().Get("Access-Control-Allow-Origin") != origin {
 		t.Fatalf("unexpected extension preflight: %d %v", p.Code, p.Header())
 	}
-	if got := request(h, "GET", "/v1/health", token, "", "", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"duplicate_review":1`) {
-		t.Fatalf("expected paired local command with duplicate_review capability, got %d %s", got.Code, got.Body)
+	if got := request(h, "GET", "/v1/health", token, "", "", ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"duplicate_review":1`) || !strings.Contains(got.Body.String(), `"card_ratings":1`) {
+		t.Fatalf("expected paired local command with duplicate_review and card_ratings capabilities, got %d %s", got.Code, got.Body)
 	}
 	r := httptest.NewRequest("GET", "http://unexpected.test/v1/health", nil)
 	r.Header.Set("Authorization", "Bearer "+token)
@@ -333,5 +333,64 @@ func TestArdiaMigrationAPI(t *testing.T) {
 	}
 	if got := do("GET", path, ""); got.Code != 200 || !strings.Contains(got.Body.String(), `"sourceFileName":"guide.png"`) {
 		t.Fatalf("receipt did not contain saved metadata: %d %s", got.Code, got.Body)
+	}
+}
+
+func TestCardRatingsEndpoints(t *testing.T) {
+	h := testAPI(t)
+	if got := request(h, "GET", "/v1/ratings", "", "", "", ""); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated ratings list: %d", got.Code)
+	}
+	if got := request(h, "PUT", "/v1/cards/missing/rating", "", "", "application/json", `{"rating":"like"}`); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated rating put: %d", got.Code)
+	}
+	do := func(method, path, body string) *httptest.ResponseRecorder {
+		return request(h, method, path, token, origin, "application/json", body)
+	}
+	if got := do("GET", "/v1/ratings", ""); got.Code != http.StatusOK || strings.TrimSpace(got.Body.String()) != "[]" {
+		t.Fatalf("empty ratings list: %d %s", got.Code, got.Body)
+	}
+	created := do("POST", "/v1/cards", `{"document":{"name":"Rated API card"}}`)
+	var card store.Card
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &card) != nil {
+		t.Fatalf("create card: %d %s", created.Code, created.Body)
+	}
+	for _, bad := range []string{`{}`, `{"rating":""}`, `{"rating":"stars"}`, `{"rating":5}`} {
+		if got := do("PUT", "/v1/cards/"+card.ID+"/rating", bad); got.Code != http.StatusBadRequest {
+			t.Fatalf("expected 400 for %s, got %d %s", bad, got.Code, got.Body)
+		}
+	}
+	if got := do("PUT", "/v1/cards/missing/rating", `{"rating":"like"}`); got.Code != http.StatusNotFound {
+		t.Fatalf("missing card rating: %d %s", got.Code, got.Body)
+	}
+	liked := do("PUT", "/v1/cards/"+card.ID+"/rating", `{"rating":"like"}`)
+	var updated store.Card
+	if liked.Code != http.StatusOK || json.Unmarshal(liked.Body.Bytes(), &updated) != nil || updated.Rating != "like" || updated.UpdatedAt != card.UpdatedAt || updated.EditVersion != card.EditVersion {
+		t.Fatalf("set rating: %d %s", liked.Code, liked.Body)
+	}
+	for _, value := range []string{`"dislike"`, `null`, `"like"`} {
+		got := do("PUT", "/v1/cards/"+card.ID+"/rating", `{"rating":`+value+`}`)
+		var result store.Card
+		if got.Code != http.StatusOK || json.Unmarshal(got.Body.Bytes(), &result) != nil {
+			t.Fatalf("set rating %s: %d %s", value, got.Code, got.Body)
+		}
+		want := strings.Trim(value, `"`)
+		if value == "null" {
+			want = ""
+		}
+		if result.Rating != want {
+			t.Fatalf("rating %s returned %q", value, result.Rating)
+		}
+	}
+	if got := do("GET", "/v1/ratings?rating=invalid", ""); got.Code != http.StatusBadRequest {
+		t.Fatalf("invalid rating filter: %d %s", got.Code, got.Body)
+	}
+	if got := do("DELETE", "/v1/cards/"+card.ID, ""); got.Code != http.StatusNoContent {
+		t.Fatalf("delete card: %d %s", got.Code, got.Body)
+	}
+	var ratings []store.CardRating
+	listed := do("GET", "/v1/ratings?rating=like&limit=10&offset=0", "")
+	if listed.Code != http.StatusOK || json.Unmarshal(listed.Body.Bytes(), &ratings) != nil || len(ratings) != 1 || ratings[0].CardID != nil || ratings[0].CardTitle != "Rated API card" {
+		t.Fatalf("detached rating missing: %d %s", listed.Code, listed.Body)
 	}
 }

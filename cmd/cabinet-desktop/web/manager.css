@@ -76,6 +76,16 @@
 .card-info { display: grid; gap: 3px; padding: 9px 11px; }
 .card-name { font-size: .98rem; font-weight: 680; overflow-wrap: anywhere; }
 .card-date { color: var(--text-secondary); font-size: .77rem; }
+.card-rating {
+  justify-self: start;
+  padding: 1px 7px;
+  border: 1px solid var(--border-2);
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 650;
+}
+.card-rating--like { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.card-rating--dislike { color: var(--danger-hover); background: color-mix(in srgb, var(--danger-hover) 12%, transparent); border-color: color-mix(in srgb, var(--danger-hover) 35%, transparent); }
 .card-thumb, .portrait-frame { position: relative; display: grid; overflow: hidden; background: var(--bg-hover); aspect-ratio: 3 / 4; }
 .portrait-frame { border-radius: 12px; }
 .art-placeholder { display: grid; place-content: center; place-self: center; width: 35%; aspect-ratio: 1; border-radius: 30% 58% 42% 65%; background: var(--accent-soft); font-size: 1.65rem; font-weight: 700; }
@@ -90,6 +100,9 @@
 .cc-preview-meta { margin-block-start: 8px; }
 .cc-preview-meta__row { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; max-width: 28rem; padding-block: 4px; border-bottom: 1px solid var(--border); }
 .cc-preview-meta dt { color: var(--text-secondary); }
+.rating-actions { margin-block-start: 10px; }
+.rating-btn--like[aria-pressed="true"] { color: var(--accent-contrast); background: var(--accent); border-color: var(--accent); }
+.rating-btn--dislike[aria-pressed="true"] { color: var(--danger-hover); background: color-mix(in srgb, var(--danger-hover) 15%, transparent); border-color: var(--danger-hover); }
 .gallery-actions { margin-block-start: 10px; }
 .gallery-actions:not(:has(button:not([hidden]))) { display: none; }
 .cc-preview-block { margin-block-end: 11px; padding: 10px 13px; background: var(--bg-surface); border: 1px solid var(--border); border-radius: var(--radius); }

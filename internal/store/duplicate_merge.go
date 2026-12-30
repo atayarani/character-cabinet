@@ -358,6 +358,9 @@ func (s *Store) MergeDuplicates(ctx context.Context, survivorID, otherID, coverA
 				return err
 			}
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM card_ratings WHERE card_id=?`, otherID); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM cards WHERE id=?`, otherID)
 		return err
 	})

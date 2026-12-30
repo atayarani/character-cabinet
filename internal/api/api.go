@@ -2,6 +2,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -26,7 +27,7 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1, "duplicate_merge": 1}
+		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1, "duplicate_merge": 1, "card_ratings": 1}
 		if similarConcepts != nil {
 			health["similar_concepts"] = 1
 		}
@@ -53,8 +54,10 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	})
 	mux.HandleFunc("POST /v1/cards/{id}/png", s.exportCardPNG)
 	mux.HandleFunc("PATCH /v1/cards/{id}", s.patchCard)
+	mux.HandleFunc("PUT /v1/cards/{id}/rating", s.setCardRating)
 	mux.HandleFunc("DELETE /v1/cards/{id}", s.deleteCard)
 	mux.HandleFunc("POST /v1/cards/{id}/gallery/remove", s.removeGalleryImages)
+	mux.HandleFunc("GET /v1/ratings", s.listRatings)
 	mux.HandleFunc("GET /v1/lorebooks", s.listLorebooks)
 	mux.HandleFunc("POST /v1/lorebooks", s.createLorebook)
 	mux.HandleFunc("GET /v1/lorebooks/{id}", s.getLorebook)
@@ -249,6 +252,40 @@ func (s server) patchCard(w http.ResponseWriter, r *http.Request) {
 	}
 	card, err := s.store.PatchCard(r.Context(), r.PathValue("id"), patch)
 	reply(w, http.StatusOK, card, err)
+}
+
+func (s server) setCardRating(w http.ResponseWriter, r *http.Request) {
+	in, err := decode[struct {
+		Rating json.RawMessage `json:"rating"`
+	}](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	raw := bytes.TrimSpace(in.Rating)
+	if len(raw) == 0 {
+		reply(w, 0, nil, fmt.Errorf("%w: rating must be like, dislike, or null", store.ErrInvalid))
+		return
+	}
+	var rating string
+	if !bytes.Equal(raw, []byte("null")) {
+		if err := json.Unmarshal(raw, &rating); err != nil || (rating != "like" && rating != "dislike") {
+			reply(w, 0, nil, fmt.Errorf("%w: rating must be like, dislike, or null", store.ErrInvalid))
+			return
+		}
+	}
+	card, err := s.store.SetCardRating(r.Context(), r.PathValue("id"), rating)
+	reply(w, http.StatusOK, card, err)
+}
+
+func (s server) listRatings(w http.ResponseWriter, r *http.Request) {
+	limit, offset, err := pagination(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	ratings, err := s.store.ListRatings(r.Context(), r.URL.Query().Get("rating"), limit, offset)
+	reply(w, http.StatusOK, ratings, err)
 }
 
 func (s server) deleteCard(w http.ResponseWriter, r *http.Request) {

@@ -187,6 +187,9 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 			if err := setCardMetadata(ctx, tx, cardID, request.Metadata); err != nil {
 				return err
 			}
+			if err := relinkCardRating(ctx, tx, cardID, ratingKeys(doc, book, []string{i.Asset}, []json.RawMessage{i.Source}, request.Metadata)); err != nil {
+				return err
+			}
 		} else if i.CardID != nil {
 			var exists int
 			if err := tx.QueryRowContext(ctx, "SELECT 1 FROM cards WHERE id = ?", *i.CardID).Scan(&exists); err != nil {

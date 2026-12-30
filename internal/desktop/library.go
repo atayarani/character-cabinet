@@ -49,6 +49,10 @@ func (l *Library) PatchCard(ctx context.Context, id string, patch store.CardPatc
 	return l.client.PatchCard(ctx, id, patch)
 }
 
+func (l *Library) SetCardRating(ctx context.Context, id, rating string) (store.Card, error) {
+	return l.client.SetCardRating(ctx, id, rating)
+}
+
 func (l *Library) DeleteCard(ctx context.Context, id string) error {
 	return l.client.DeleteCard(ctx, id)
 }

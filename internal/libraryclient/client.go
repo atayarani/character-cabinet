@@ -281,6 +281,39 @@ func (c *Client) PatchCard(ctx context.Context, id string, patch store.CardPatch
 	return card, err
 }
 
+func (c *Client) SetCardRating(ctx context.Context, id, rating string) (store.Card, error) {
+	var card store.Card
+	if rating != "" && rating != "like" && rating != "dislike" {
+		return card, errors.New("rating must be like, dislike, or empty")
+	}
+	path, err := itemPath("/cards", id)
+	if err != nil {
+		return card, err
+	}
+	var value *string
+	if rating != "" {
+		value = &rating
+	}
+	err = c.json(ctx, http.MethodPut, path+"/rating", map[string]*string{"rating": value}, &card)
+	return card, err
+}
+
+func (c *Client) ListRatings(ctx context.Context, rating string, limit, offset int) ([]store.CardRating, error) {
+	if rating != "" && rating != "like" && rating != "dislike" {
+		return nil, errors.New("rating filter must be like, dislike, or empty")
+	}
+	path, err := listPath("/ratings", limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	if rating != "" {
+		path += "&rating=" + url.QueryEscape(rating)
+	}
+	ratings := []store.CardRating{}
+	err = c.json(ctx, http.MethodGet, path, nil, &ratings)
+	return ratings, err
+}
+
 func (c *Client) DeleteCard(ctx context.Context, id string) error {
 	path, err := itemPath("/cards", id)
 	if err != nil {

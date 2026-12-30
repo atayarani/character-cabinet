@@ -68,6 +68,7 @@ func (s *Store) ImportSiteCard(ctx context.Context, in SiteImport) (SiteImportRe
 	}
 	metadata, err := json.Marshal(map[string]string{
 		"importSource": "url", "importSourceUrl": in.Source.URL, "sourceFileName": in.Filename,
+		"importSourceSite": in.Source.Site, "importSourceRemoteId": in.Source.RemoteID,
 	})
 	if err != nil {
 		return SiteImportResult{}, err

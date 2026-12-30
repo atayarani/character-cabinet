@@ -58,6 +58,13 @@ export class Card {
              */
             this["tags"] = [];
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["rating"] = undefined;
+        }
         if (!("document" in $$source)) {
             /**
              * @member
@@ -104,17 +111,17 @@ export class Card {
      */
     static createFrom($$source = {}) {
         const $$createField5_0 = $$createType0;
-        const $$createField7_0 = $$createType2;
-        const $$createField10_0 = $$createType0;
+        const $$createField8_0 = $$createType2;
+        const $$createField11_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
         if ("lorebook" in $$parsedSource) {
-            $$parsedSource["lorebook"] = $$createField7_0($$parsedSource["lorebook"]);
+            $$parsedSource["lorebook"] = $$createField8_0($$parsedSource["lorebook"]);
         }
         if ("gallery_assets" in $$parsedSource) {
-            $$parsedSource["gallery_assets"] = $$createField10_0($$parsedSource["gallery_assets"]);
+            $$parsedSource["gallery_assets"] = $$createField11_0($$parsedSource["gallery_assets"]);
         }
         return new Card(/** @type {Partial<Card>} */($$parsedSource));
     }
@@ -241,6 +248,13 @@ export class CardSummary {
              * @type {string[]}
              */
             this["tags"] = [];
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["rating"] = undefined;
         }
 
         Object.assign(this, $$source);

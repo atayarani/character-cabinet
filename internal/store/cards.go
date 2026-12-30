@@ -18,6 +18,7 @@ type CardSummary struct {
 	CreatedAt  int64    `json:"created_at"`
 	UpdatedAt  int64    `json:"updated_at"`
 	Tags       []string `json:"tags"`
+	Rating     string   `json:"rating,omitempty"`
 }
 
 type BookLink struct {
@@ -185,7 +186,18 @@ func (s *Store) createCard(ctx context.Context, doc json.RawMessage, cover *stri
 		if err := addGalleryAssets(ctx, tx, cardID, galleryAssets); err != nil {
 			return err
 		}
-		if err := setCardMetadata(ctx, tx, cardID, metadata); err != nil || book == nil {
+		if err := setCardMetadata(ctx, tx, cardID, metadata); err != nil {
+			return err
+		}
+		var sources []json.RawMessage
+		if source != nil {
+			raw, err := json.Marshal(source)
+			if err != nil {
+				return err
+			}
+			sources = []json.RawMessage{raw}
+		}
+		if err := relinkCardRating(ctx, tx, cardID, ratingKeys(clean, book, nil, sources, metadata)); err != nil || book == nil {
 			return err
 		}
 		l, err := newLorebook(ctx, tx, book)
@@ -227,8 +239,9 @@ func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, `+workingTagsSQL+`
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, `+workingTagsSQL+`, COALESCE(cr.rating, '')
 		FROM cards c JOIN card_documents d ON d.card_id = c.id
+		LEFT JOIN card_ratings cr ON cr.card_id = c.id
 		ORDER BY c.updated_at DESC, c.id LIMIT ? OFFSET ?
 	`, limit, offset)
 	if err != nil {
@@ -239,7 +252,7 @@ func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary
 	for rows.Next() {
 		var c CardSummary
 		var tags []byte
-		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &tags); err != nil {
+		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &tags, &c.Rating); err != nil {
 			return nil, err
 		}
 		c.Tags = cardTags(tags)
@@ -260,6 +273,10 @@ func cardEditVersion(doc string, metadata *string) string {
 }
 
 func (s *Store) GetCard(ctx context.Context, cardID string) (Card, error) {
+	return getCard(ctx, s.db, cardID)
+}
+
+func getCard(ctx context.Context, q querier, cardID string) (Card, error) {
 	var c Card
 	var bookID *string
 	var pin, revision *int64
@@ -267,16 +284,17 @@ func (s *Store) GetCard(ctx context.Context, cardID string) (Card, error) {
 	var metadata *string
 	var gallery string
 	var tags []byte
-	err := s.db.QueryRowContext(ctx, `
-		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document, `+workingTagsSQL+`,
+	err := q.QueryRowContext(ctx, `
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document, `+workingTagsSQL+`, COALESCE(cr.rating, ''),
 			cl.lorebook_id, cl.pinned_revision, COALESCE(cl.pinned_revision,
 			(SELECT MAX(r.revision) FROM lorebook_revisions r WHERE r.lorebook_id = cl.lorebook_id)),
 			m.document, (SELECT json_group_array(asset ORDER BY position) FROM card_gallery WHERE card_id = c.id)
 		FROM cards c JOIN card_documents d ON d.card_id = c.id
+		LEFT JOIN card_ratings cr ON cr.card_id = c.id
 		LEFT JOIN card_lorebooks cl ON cl.card_id = c.id
 		LEFT JOIN card_metadata m ON m.card_id = c.id
 		WHERE c.id = ?
-	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &tags, &bookID, &pin, &revision, &metadata, &gallery)
+	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &tags, &c.Rating, &bookID, &pin, &revision, &metadata, &gallery)
 	if err != nil {
 		return Card{}, missing(err, "card")
 	}
@@ -405,13 +423,18 @@ func applyCardLorebook(ctx context.Context, tx *sql.Tx, cardID string, content j
 }
 
 func (s *Store) DeleteCard(ctx context.Context, cardID string) error {
-	result, err := s.db.ExecContext(ctx, "DELETE FROM cards WHERE id = ?", cardID)
-	if err != nil {
+	return s.write(ctx, func(tx *sql.Tx) error {
+		if err := refreshCardRatingBeforeDelete(ctx, tx, cardID); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, "DELETE FROM cards WHERE id = ?", cardID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err == nil && n == 0 {
+			return fmt.Errorf("%w: card", ErrNotFound)
+		}
 		return err
-	}
-	n, err := result.RowsAffected()
-	if err == nil && n == 0 {
-		return fmt.Errorf("%w: card", ErrNotFound)
-	}
-	return err
+	})
 }

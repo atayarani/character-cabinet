@@ -94,7 +94,7 @@ func TestLorebookOriginBackfill(t *testing.T) {
 	link(card("Links to a deleted card's book"), *deleted.LorebookID)
 
 	// Restore the schema and data to the exact pre-backfill shape.
-	if _, err := s.db.Exec(`DROP TABLE presets; DROP INDEX standalone_book_assets; DROP TABLE card_gallery; DROP TABLE lorebook_origins; PRAGMA user_version = 3`); err != nil {
+	if _, err := s.db.Exec(`DROP TABLE card_rating_keys; DROP TABLE card_ratings; DROP TABLE presets; DROP INDEX standalone_book_assets; DROP TABLE card_gallery; DROP TABLE lorebook_origins; PRAGMA user_version = 3`); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {

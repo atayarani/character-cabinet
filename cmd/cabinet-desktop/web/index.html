@@ -44,6 +44,15 @@
             <option value="title">Name</option>
           </select>
         </label>
+        <label class="sort-toolbar">
+          <span>Rating</span>
+          <select id="rating-filter" class="ccm-select">
+            <option value="all">All cards</option>
+            <option value="like">Liked</option>
+            <option value="dislike">Disliked</option>
+            <option value="unrated">Unrated</option>
+          </select>
+        </label>
       </div>
       <div id="tag-filters" class="tag-filters" hidden></div>
     </header>
@@ -83,6 +92,10 @@
                 <summary class="cc-preview-label">Card information</summary>
                 <dl class="cc-preview-meta" id="card-meta"></dl>
               </details>
+              <div class="book-actions rating-actions" role="group" aria-label="Card rating">
+                <button class="ccm-btn ccm-btn--secondary rating-btn rating-btn--like" id="rate-like" type="button" aria-pressed="false">Like</button>
+                <button class="ccm-btn ccm-btn--secondary rating-btn rating-btn--dislike" id="rate-dislike" type="button" aria-pressed="false">Dislike</button>
+              </div>
               <div class="book-actions gallery-actions">
                 <button class="ccm-btn ccm-btn--secondary" id="show-gallery" type="button" aria-controls="card-gallery" hidden>Gallery</button>
               </div>

@@ -27,6 +27,16 @@ func TestLibraryBackupAndRestore(t *testing.T) {
 	if _, err := live.Import(ctx, store.ImportRequest{Kind: "card", Asset: asset.SHA256}); err != nil {
 		t.Fatal(err)
 	}
+	rated, err := live.CreateCard(ctx, []byte(`{"name":"Deleted rated card"}`), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.SetCardRating(ctx, rated.ID, "like"); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.DeleteCard(ctx, rated.ID); err != nil {
+		t.Fatal(err)
+	}
 	backup, err := backupLibrary(data) // The SQLite writer is still open.
 	if err != nil {
 		t.Fatal(err)
@@ -47,6 +57,10 @@ func TestLibraryBackupAndRestore(t *testing.T) {
 		cards, err := s.ListCards(ctx, 10, 0)
 		if err != nil || len(cards) != count || s.LibraryID() != id {
 			t.Fatalf("unexpected library at %s: %d cards, %v", path, len(cards), err)
+		}
+		ratings, err := s.ListRatings(ctx, "like", 10, 0)
+		if err != nil || len(ratings) != 1 || ratings[0].CardID != nil || ratings[0].CardTitle != "Deleted rated card" {
+			t.Fatalf("detached rating missing at %s: %+v, %v", path, ratings, err)
 		}
 	}
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
