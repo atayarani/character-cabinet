@@ -211,17 +211,17 @@
       <label class="form-group">
         <span>Theme</span>
         <select class="ccm-select" id="appearance-mode" autofocus>
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-          <option value="ghostty" id="appearance-ghostty" hidden>Ghostty theme</option>
+          <option value="mode:system">System</option>
+          <option value="mode:light">Light</option>
+          <option value="mode:dark">Dark</option>
         </select>
       </label>
       <p class="editor-hint">Choose a Ghostty theme file to use its colors.</p>
       <p id="appearance-status" role="status"></p>
-      <input type="file" id="appearance-file" hidden>
+      <input type="file" id="appearance-file" multiple hidden>
       <div class="editor-dialog-actions">
         <button class="ccm-btn ccm-btn--secondary" id="appearance-import" type="button">Import Ghostty theme</button>
+        <button class="ccm-btn ccm-btn--secondary" id="appearance-remove" type="button" disabled>Remove theme</button>
         <button class="ccm-btn ccm-btn--secondary">Done</button>
       </div>
     </form>

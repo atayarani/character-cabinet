@@ -232,9 +232,9 @@ The command builds the DMG, verifies the new bundle, and swaps the whole bundle 
 
 ### Appearance
 
-Choose **Appearance** in the card library to switch between System, Light, and Dark. Select **Import Ghostty theme** to choose a theme file, including a file with no extension. Built-in Ghostty themes are in `/Applications/Ghostty.app/Contents/Resources/ghostty/themes` on macOS. Use Command–Shift–G in the file picker to open that folder.
+Choose **Appearance** in the card library to switch between System, Light, Dark, and imported Ghostty themes. Select **Import Ghostty theme** to choose one or more theme files, including files with no extension. Import a file with the same name to update its theme. Select an imported theme and choose **Remove theme** to remove it and switch to System. Built-in Ghostty themes are in `/Applications/Ghostty.app/Contents/Resources/ghostty/themes` on macOS. Use Command–Shift–G in the file picker to open that folder.
 
-The app uses hexadecimal foreground and background colors, plus cursor, selection, and ANSI palette colors. It ignores unrelated terminal settings and does not follow configuration includes. The app saves the selected appearance and the last imported palette locally.
+The app uses hexadecimal foreground and background colors, plus cursor, selection, and ANSI palette colors. It ignores unrelated terminal settings and does not follow configuration includes. The app saves the selected appearance and imported themes locally.
 
 ### Browse and edit cards
 
