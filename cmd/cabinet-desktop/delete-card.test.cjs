@@ -124,6 +124,7 @@ test('the gallery starts collapsed and its viewer supports zoom and arrow naviga
   assert.equal(element('card-gallery').open, false);
   assert.equal(element('show-gallery').hidden, false);
   assert.equal(element('show-gallery').textContent, 'Gallery (2)');
+  assert.equal(element('export-png').textContent, 'Export');
   const tile = element('gallery-images').children[0].children[0];
   assert.equal(tile.tag, 'button');
   assert.equal(tile.children[0].src, `/library-assets/${asset}`);
@@ -182,5 +183,6 @@ test('the gallery starts collapsed and its viewer supports zoom and arrow naviga
   assert.deepEqual(removals, [['sample', [asset, secondAsset]]]);
   assert.equal(element('card-gallery').hidden, true);
   assert.equal(element('show-gallery').hidden, true);
+  assert.equal(element('export-png').textContent, 'Export PNG');
   assert.equal(gallery.children.length, 0);
 });

@@ -190,3 +190,9 @@ body.read-only :is(#import-cards, #import-lorebooks, #book-import, #book-new, #e
 body.read-only .rating-actions { opacity: 0.6; }
 /* Without a connection, only the setup screen stays. */
 body.disconnected main:not(#setup) { display: none !important; }
+
+.export-dialog { width: 32rem; }
+.export-dialog fieldset { display: grid; gap: 12px; min-width: 0; border: 0; padding: 0; }
+.export-dialog legend { font-weight: 600; margin-block-end: 8px; }
+.export-option { display: flex; align-items: start; gap: 8px; overflow-wrap: anywhere; }
+.export-option input { flex: none; margin-block-start: 4px; }

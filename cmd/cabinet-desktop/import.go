@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
@@ -50,6 +51,14 @@ func (i *FileImporter) ImportFiles(ctx context.Context, kind string) ([]desktop.
 }
 
 func (i *FileImporter) ExportPNG(ctx context.Context, id string) (bool, error) {
+	return i.export(ctx, id, ".png")
+}
+
+func (i *FileImporter) ExportCharX(ctx context.Context, id string) (bool, error) {
+	return i.export(ctx, id, ".charx")
+}
+
+func (i *FileImporter) export(ctx context.Context, id, extension string) (bool, error) {
 	client := desktop.ClientOf(i.library)
 	card, err := client.GetCard(ctx, id)
 	if err != nil {
@@ -65,11 +74,17 @@ func (i *FileImporter) ExportPNG(ctx context.Context, id string) (bool, error) {
 	if len(name) == 0 {
 		name = []rune("Character")
 	}
+	label := "PNG card"
+	message := "Export the saved card as a PNG."
+	if extension == ".charx" {
+		label = "CharX character"
+		message = "Export the saved character and gallery as CharX."
+	}
 	dialog := application.Get().Dialog.SaveFile().
-		SetFilename(string(name[:min(len(name), 60)])+".png").
-		SetMessage("Export the saved card as a PNG.").
+		SetFilename(string(name[:min(len(name), 60)])+extension).
+		SetMessage(message).
 		SetButtonText("Export").
-		AddFilter("PNG card", "*.png")
+		AddFilter(label, "*"+extension)
 	if window, ok := ctx.Value(application.WindowKey).(application.Window); ok {
 		dialog.AttachToWindow(window)
 	}
@@ -77,9 +92,18 @@ func (i *FileImporter) ExportPNG(ctx context.Context, id string) (bool, error) {
 	if err != nil || path == "" {
 		return false, err
 	}
-	if !strings.EqualFold(filepath.Ext(path), ".png") {
-		return false, errors.New("choose a filename that ends in .png")
+	if !strings.EqualFold(filepath.Ext(path), extension) {
+		return false, errors.New("choose a filename that ends in " + extension)
 	}
-	err = desktop.ExportCardPNG(ctx, client, id, path)
+	if extension == ".charx" {
+		err = desktop.ExportCardCharX(ctx, client, id, path)
+	} else {
+		err = desktop.ExportCardPNG(ctx, client, id, path)
+	}
+	var pathError *os.PathError
+	var linkError *os.LinkError
+	if errors.As(err, &pathError) || errors.As(err, &linkError) {
+		return false, errors.New("could not write the export file")
+	}
 	return err == nil, err
 }

@@ -256,7 +256,7 @@ Deleting a card keeps its rating in the library. A later import can reconnect it
 
 ### Import and export
 
-Use **Save to Manager** in the updated Ardia extension to save images from Chub, CharacterHub, BotBooru, Wyvern, and AICharacterCards. For BotBooru, the save includes the character’s alternate images. For AICharacterCards, it includes the site-hosted artwork and description images. Select **Gallery** beside the card cover to open the collapsed gallery. Select a section title in the card preview to open or close that section. Select a gallery image to open the image viewer. Select **Actual size** to inspect pixels at their saved size. Use the on-screen arrows or the Left and Right Arrow keys to move between images. Select one or more images and confirm **Remove selected** to remove them from that card. Save from the source page again to restore the available images. Reopen the preview if you save a gallery while the preview is open. Save an existing card again to add its gallery without creating another card. **Export PNG** does not include gallery images.
+Use **Save to Manager** in the updated Ardia extension to save images from Chub, CharacterHub, BotBooru, Wyvern, and AICharacterCards. For BotBooru, the save includes the character’s alternate images. For AICharacterCards, it includes the site-hosted artwork and description images. Select **Gallery** beside the card cover to open the collapsed gallery. Select a section title in the card preview to open or close that section. Select a gallery image to open the image viewer. Select **Actual size** to inspect pixels at their saved size. Use the on-screen arrows or the Left and Right Arrow keys to move between images. Select one or more images and confirm **Remove selected** to remove them from that card. Save from the source page again to restore the available images. Reopen the preview if you save a gallery while the preview is open. Save an existing card again to add its gallery without creating another card. PNG export does not include gallery images.
 
 Saved presets and standalone lorebook duplicate checks need database schema v6. Older companion builds cannot open an upgraded database. The upgrade preserves v5 gallery links.
 
@@ -264,7 +264,19 @@ The [browser extension](https://github.com/atayarani/character-cabinet-extension
 
 Select **Import cards** to choose local PNG, APNG, or JSON card files. Select **Import lorebooks** to choose standalone JSON lorebooks. Lorebook imports do not create cards or change card links. The native picker gives the paths to Go. Go streams the original bytes to the companion, then records each import with its source filename. Embedded lorebooks stay linked to their imported revision. The Manager reports failed files separately from successful imports. Importing the same file again makes another library item but reuses the stored asset. Site imports still run in Ardia. Cover editing and folder sync are not part of the desktop UI.
 
-Select **Export PNG** from the card preview to write the saved card and its linked lorebook revision to a file. Export keeps APNG animation and does not include private notes. A card without artwork gets a plain PNG cover. The export replaces the card metadata in the output file without changing the original asset. The native save dialog gives the destination only to Go.
+Select **Export PNG** from a card preview without gallery images to save the card and its linked lorebook revision. PNG export keeps APNG animation. A card without artwork gets a plain PNG cover.
+
+For a card with gallery images, select **Export** to choose a format. **Character + gallery (.charx)** includes the saved card, its linked lorebook, the cover, and its gallery images. **Character card (.png)** does not include the gallery. Both formats exclude private notes and ratings. The native save dialog gives the destination only to Go. Export does not change the original artwork or the library.
+
+To import a CharX file in SillyTavern, use its character import control and select the `.charx` file. Open the character's image gallery to see the additional images. The importer was tested with SillyTavern 1.20.2 at commit `ee4bd4fd7bcafc58e35bbad0df2af8b8498859e4`. Gallery display order depends on SillyTavern's gallery settings. SillyTavern uses the character name for the gallery folder. Characters with the same name share that folder, and an import can overwrite images with matching filenames. Repeated imports can leave older images in the folder. The archive preserves animated gallery images, but their playback depends on the viewer. SillyTavern cannot decode an animated cover during import. CharX export includes a still main icon and preserves the animated cover separately in the archive. CharX export validates every frame. The default decoded scanline budget is 1 GiB per image, across all frames. Indexed images also use temporary disk space for the previous scanline. A failed export does not replace the destination.
+
+To retry an export that exceeds the budget, quit the desktop app. Start the installed app from Terminal with a larger budget, then retry the export:
+
+```sh
+CCM_CHARX_MAX_DECODED_BYTES=2147483648 "/Applications/Character Cabinet.app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' '/Applications/Character Cabinet.app/Contents/Info.plist')"
+```
+
+The example sets 2 GiB in bytes. Use the installed app path if it differs. The value must be a positive decimal uint64. A larger budget permits more validation work for untrusted images. Remove any inherited `CCM_CHARX_MAX_DECODED_BYTES` setting to restore the default budget.
 
 ### Manage lorebooks and card links
 

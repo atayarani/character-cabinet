@@ -14,6 +14,14 @@ import * as desktop$0 from "../../internal/desktop/models.js";
  * @param {string} id
  * @returns {$CancellablePromise<boolean>}
  */
+export function ExportCharX(id) {
+    return $Call.ByID(3682489962, id);
+}
+
+/**
+ * @param {string} id
+ * @returns {$CancellablePromise<boolean>}
+ */
 export function ExportPNG(id) {
     return $Call.ByID(603551325, id);
 }

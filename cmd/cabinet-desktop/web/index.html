@@ -238,6 +238,33 @@
     </form>
   </dialog>
 
+  <dialog class="editor-dialog export-dialog" id="export-dialog" aria-labelledby="export-title" aria-describedby="export-description">
+    <form method="dialog">
+      <h2 id="export-title">Export character</h2>
+      <p id="export-description"></p>
+      <fieldset>
+        <legend>Choose an export format</legend>
+        <label class="export-option">
+          <input type="radio" name="export-format" id="export-charx" value="charx" checked>
+          <span><strong>Character + gallery (.charx) — Recommended</strong><br>
+            ✓ Character and cover<br><span id="export-charx-lorebook">✓ Linked lorebook<br></span><span id="export-gallery-included"></span><br>
+            For compatible versions of SillyTavern.</span>
+        </label>
+        <label class="export-option">
+          <input type="radio" name="export-format" id="export-png-choice" value="png">
+          <span><strong>Character card (.png)</strong><br>
+            ✓ Character and cover<br><span id="export-png-lorebook">✓ Linked lorebook<br></span><span id="export-gallery-omitted"></span><br>
+            For broad compatibility with other apps.</span>
+        </label>
+      </fieldset>
+      <p>Private notes and ratings are never included.</p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" value="cancel">Cancel</button>
+        <button class="ccm-btn ccm-btn--primary" value="export">Export</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog class="editor-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
     <form method="dialog">
       <h2 id="delete-title">Delete card?</h2>

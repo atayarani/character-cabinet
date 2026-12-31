@@ -1,5 +1,5 @@
 import { DeleteCard, GetCard, GetLorebook, GetSimilarConcepts, LibraryID, ListCards, RemoveGalleryImages, SaveCardEdits, SetCardRating } from './bindings/github.com/atayarani/character-cabinet/internal/desktop/library.js';
-import { ExportPNG, ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
+import { ExportCharX, ExportPNG, ImportFiles } from './bindings/github.com/atayarani/character-cabinet/cmd/cabinet-desktop/fileimporter.js';
 import { hasLorebookDraft, openLorebookLink, openLorebooks } from './lorebooks.js';
 import { openDuplicates } from './duplicates.js';
 import { renderCardPreviewMarkdown } from './preview-md.js';
@@ -75,6 +75,7 @@ const editorStatus = $('editor-status');
 const greetings = $('alternate-greetings');
 const discardDialog = $('discard-dialog');
 const deleteDialog = $('delete-dialog');
+const exportDialog = $('export-dialog');
 const legacyKeys = {
   name: 'char_name', description: 'char_persona', scenario: 'world_scenario',
   first_mes: 'char_greeting', mes_example: 'example_dialogue',
@@ -357,6 +358,7 @@ galleryRemoveDialog.addEventListener('close', async () => {
   const card = currentCard;
   const status = $('gallery-status');
   galleryTools.disabled = true;
+  exportButton.disabled = true;
   status.hidden = true;
   try {
     const remaining = await RemoveGalleryImages(card.id, assets);
@@ -376,7 +378,8 @@ galleryRemoveDialog.addEventListener('close', async () => {
     status.classList.add('is-error');
     status.hidden = false;
   } finally {
-    galleryTools.disabled = false;
+    galleryTools.disabled = exporting;
+    exportButton.disabled = exporting || deleting || ratingSaving;
     if (card === currentCard && !status.hidden) galleryRemove.focus();
   }
 });
@@ -387,6 +390,7 @@ function showGallery(card) {
   const images = (card.gallery_assets ?? []).filter(asset => typeof asset === 'string' && /^[a-f0-9]{64}$/.test(asset));
   $('show-gallery').hidden = $('card-gallery').hidden = images.length === 0;
   $('show-gallery').textContent = `Gallery (${images.length})`;
+  exportButton.textContent = (card.gallery_assets ?? []).length ? 'Export' : 'Export PNG';
   $('gallery-images').replaceChildren(...images.map((asset, i) => {
     const item = element('li');
     const image = element('img');
@@ -756,19 +760,23 @@ async function deleteCurrentCard() {
   leaveCard();
 }
 
-async function exportPNG() {
-  if (!currentCard || !editor.hidden || exporting || ratingSaving) return;
+async function exportCard(format) {
+  if (!currentCard || !editor.hidden || exporting || ratingSaving || deleting || galleryTools.disabled) return;
   exporting = true;
+  galleryTools.disabled = true;
   exportButton.disabled = deleteButton.disabled = $('edit-card').disabled = $('back').disabled =
     $('open-linked-book').disabled = $('manage-linked-book').disabled =
     likeButton.disabled = dislikeButton.disabled = true;
-  $('save-notice').hidden = true;
+  const label = format === 'charx' ? 'CharX' : 'PNG';
+  notice(`Exporting ${label}…`);
   try {
-    if (await ExportPNG(currentCard.id)) notice('PNG exported.');
+    const exported = await (format === 'charx' ? ExportCharX(currentCard.id) : ExportPNG(currentCard.id));
+    notice(exported ? `${label} exported.` : 'Export cancelled.');
   } catch (error) {
-    notice(`Could not export the PNG. ${errorText(error)}`, true);
+    notice(`Could not export the ${label}. ${errorText(error)}`, true);
   } finally {
     exporting = false;
+    galleryTools.disabled = false;
     exportButton.disabled = deleteButton.disabled = $('edit-card').disabled = $('back').disabled =
       $('open-linked-book').disabled = $('manage-linked-book').disabled = false;
     likeButton.disabled = dislikeButton.disabled = ratingSaving;
@@ -873,7 +881,30 @@ $('show-gallery').addEventListener('click', () => {
   title.focus({ preventScroll: true });
 });
 $('edit-card').addEventListener('click', startEdit);
-exportButton.addEventListener('click', exportPNG);
+exportButton.addEventListener('click', () => {
+  if (!currentCard || !editor.hidden || exporting || ratingSaving || deleting || galleryTools.disabled || exportDialog.open) return;
+  const count = (currentCard.gallery_assets ?? []).length;
+  if (!count) {
+    void exportCard('png');
+    return;
+  }
+  const images = `${count} gallery ${count === 1 ? 'image' : 'images'}`;
+  $('export-description').textContent = `This character has ${count} additional gallery ${count === 1 ? 'image' : 'images'}.`;
+  $('export-gallery-included').textContent = `✓ All ${images}`;
+  $('export-gallery-omitted').textContent = `✕ Does not include ${images}`;
+  $('export-charx-lorebook').hidden = $('export-png-lorebook').hidden = !currentCard.lorebook;
+  $('export-charx').checked = true;
+  exportDialog.returnValue = '';
+  exportDialog.showModal();
+  $('export-charx').focus();
+});
+exportDialog.addEventListener('close', () => {
+  if (exportDialog.returnValue === 'export') {
+    void exportCard($('export-charx').checked ? 'charx' : 'png');
+  } else {
+    exportButton.focus();
+  }
+});
 deleteButton.addEventListener('click', () => {
   if (!currentCard || deleteDialog.open) return;
   $('delete-title').textContent = `Delete “${currentCard.title}”?`;
@@ -971,7 +1002,7 @@ discardDialog.addEventListener('close', () => {
   discardAction = undefined;
 });
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || $('detail').hidden || deleteDialog.open || discardDialog.open || $('book-link-dialog').open || event.defaultPrevented) return;
+  if (event.key !== 'Escape' || $('detail').hidden || deleteDialog.open || discardDialog.open || exportDialog.open || $('book-link-dialog').open || event.defaultPrevented) return;
   event.preventDefault();
   leaveEditor(editor.hidden ? leaveCard : stopEdit);
 });
