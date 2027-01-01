@@ -38,7 +38,7 @@ test('the preview loads optional concepts separately from tags and ignores stale
   const requests = [];
   const context = vm.createContext({
     document, window: { addEventListener() {} }, mountSimilarCards,
-    mountTagSearch: () => ({
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({
       setLoading() {}, setCards() {}, match: () => [],
       similar: () => [{ card: results[2], shared: ['Snow', 'Forest'] }],
     }),

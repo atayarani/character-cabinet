@@ -47,13 +47,14 @@ The [companion entry](cmd/ccm-companion/main.go) binds numeric IPv4 loopback. Th
 | Asset | [Asset store](internal/store/assets.go#L37) | The SHA-256 identifies immutable original bytes. Artwork links do not replace the working card. |
 | Working card | [Card store](internal/store/cards.go#L257) | Edit guards and private metadata stay separate from portable card content. |
 | Import receipt | [Imports](internal/store/imports.go#L38), [site import](internal/store/site_import.go#L37), [site document](internal/store/site_document.go), [site cover](internal/store/site_cover.go) | Original file provenance and working content are distinct. Duplicate detection must not mutate the saved card. |
+| Card version | [Version store](internal/store/card_versions.go), [schema](internal/store/schema_v8.sql), [version UI](cmd/cabinet-desktop/web/versions.js) | A site save adds a version and never changes the working card. Versions are immutable. Applying one saves a checkpoint first. |
 | Lorebook revision and link | [Lorebook store](internal/store/lorebooks.go#L110), [card links](internal/store/cards.go) | A revision is a snapshot. A card can pin it or follow latest. Embedded lore and attached lore are distinct. |
 | Lorebook origin | [Origin backfill](internal/store/schema_v4.sql), [origin reads](internal/store/lorebooks.go#L144), [origin badge](cmd/cabinet-desktop/web/lorebooks.js#L173) | Import records and inferred links are distinct. Later card links do not rewrite the origin. |
 | Export PNG | [Shared writer](internal/cardpng/export.go), [desktop export](internal/desktop/export.go), [API export](internal/api/cardpng.go) | Export uses working text and the effective lorebook revision. It preserves APNG artwork and excludes private notes. |
 
 ### Real flows
 
-1. **Site save:** Ardia fetches through its browser session. The worker sends site data or original bytes to the API. The store records the import and its asset or returns the existing duplicate.
+1. **Site save:** Ardia fetches through its browser session. The worker sends site data or original bytes to the API. The store creates a card, adds a version to the card from that source, or returns the existing duplicate.
 2. **Lorebook edit:** The workspace loads a draft through the Go client. The form applies changes in Go. A save creates a revision without changing pinned links.
 3. **PNG export:** The desktop picker or Ardia API call selects a card. The shared writer combines working metadata and the effective lorebook with the original artwork.
 
@@ -75,6 +76,7 @@ The [Makefile](Makefile) owns command wiring for this Mac. The [runbook](README.
 | Lorebook form or card link | [Lorebook UI](cmd/cabinet-desktop/web/lorebooks.js), [Go edits](internal/desktop/lorebook_edit.go), [draft test](internal/desktop/lorebook_edit_test.go) | Browser site adapters |
 | Lorebook origin badge or backfill | [Badge](cmd/cabinet-desktop/web/lorebooks.js#L173), [draft binding](internal/desktop/library.go), [store and migration](internal/store/lorebooks.go), [origin test](internal/store/lorebook_origin_test.go) | The rules for pinning and following revisions |
 | Site import or duplicate matching | [Site import](internal/store/site_import.go), [site tests](internal/store/site_processing_test.go), [Ardia fixture](../character-card-manager-compat/tools/ardia-companion.test.cjs) | Local desktop file pickers |
+| Card versions or update badge | [Version store](internal/store/card_versions.go), [store tests](internal/store/card_versions_test.go), [version UI](cmd/cabinet-desktop/web/versions.js), [UI test](cmd/cabinet-desktop/versions.test.cjs) | Browser site adapters |
 | Export or APNG handling | [Shared writer](internal/cardpng/export.go), both export callers, [round-trip test](internal/desktop/export_test.go) | The write path for original assets |
 | Setup, read-only mode, or companion lifetime | [Session](internal/desktop/session.go), [session tests](internal/desktop/session_test.go), [write gate tests](internal/desktop/readonly_test.go) | Card and lorebook formats |
 | API identity or pairing | [Router](internal/api/api.go), both clients, [client tests](internal/libraryclient/client_test.go) | Lorebook entry format |

@@ -41,8 +41,8 @@ func TestRatingsSchemaMigrationFromV6(t *testing.T) {
 	}
 	defer s.Close()
 	var version int
-	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 7 {
-		t.Fatalf("expected user_version 7, got %d (%v)", version, err)
+	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != len(migrations) {
+		t.Fatalf("expected user_version %d, got %d (%v)", len(migrations), version, err)
 	}
 	card, err := s.SetCardRating(ctx, "old-1", "like")
 	if err != nil || card.Rating != "like" || card.UpdatedAt != 100 {

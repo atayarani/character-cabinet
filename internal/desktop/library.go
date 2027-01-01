@@ -76,6 +76,22 @@ func (l *Library) RemoveGalleryImages(ctx context.Context, id string, assets []s
 	return l.c().RemoveGalleryImages(ctx, id, assets)
 }
 
+func (l *Library) SupportsCardVersions() bool {
+	return l.c().SupportsCardVersions()
+}
+
+func (l *Library) ListCardVersions(ctx context.Context, id string) (store.CardVersionList, error) {
+	return l.c().ListCardVersions(ctx, id)
+}
+
+func (l *Library) GetCardVersion(ctx context.Context, id string, version int) (store.CardVersion, error) {
+	return l.c().GetCardVersion(ctx, id, version)
+}
+
+func (l *Library) ApplyCardVersion(ctx context.Context, id string, version int, req store.ApplyCardVersionRequest) (store.ApplyCardVersionResult, error) {
+	return l.c().ApplyCardVersion(ctx, id, version, req)
+}
+
 func (l *Library) ListLorebooks(ctx context.Context, limit, offset int) ([]store.LorebookSummary, error) {
 	return l.c().ListLorebooks(ctx, limit, offset)
 }

@@ -5,6 +5,7 @@ import { openDuplicates } from './duplicates.js';
 import { renderCardPreviewMarkdown } from './preview-md.js';
 import { estimateCardDataTokens } from './estimate-tokens.js';
 import { mountSimilarCards, mountTagSearch } from './tagsearch.js';
+import { mountCardVersions } from './versions.js';
 
 const $ = id => document.getElementById(id);
 const list = $('card-grid');
@@ -92,6 +93,29 @@ const element = (tag, className, text) => {
 };
 const errorText = error => error?.message || String(error);
 const date = ms => Number.isFinite(ms) && Math.abs(ms) <= 8.64e15 ? dateFormat.format(ms) : 'Unknown';
+const cardVersions = mountCardVersions({
+  date,
+  artwork,
+  async onApplied(saved, checkpointVersion, appliedVersion) {
+    currentCard = saved;
+    detailChanged = true;
+    const summary = cards.find(card => card.id === saved.id);
+    if (summary) {
+      const { title, updated_at, cover_asset, tags, update_available } = saved;
+      Object.assign(summary, { title, updated_at, cover_asset, tags, update_available: Boolean(update_available) });
+      tagSearch.setCards(cards);
+      gridChanged = true;
+    }
+    showCard(saved);
+    notice(checkpointVersion
+      ? `Applied version ${appliedVersion}. Previous working copy saved as v${checkpointVersion}.`
+      : `Applied version ${appliedVersion}.`);
+    const request = ++detailRequest;
+    void loadLorebook(saved, request);
+    void loadConcepts(saved.id);
+    void cardVersions.load(saved, () => request === detailRequest && currentCard === saved);
+  },
+});
 const textList = value => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()) : [];
 const cardData = card => card.document.data ?? card.document;
 function fieldKey(data, key) {
@@ -142,7 +166,8 @@ function renderGrid() {
     if (rating === 'unrated') return !card.rating;
     return true;
   });
-  matches.sort((a, b) => (order === 'title' ? 0 : b[order] - a[order]) || compareNames(a.title, b.title));
+  matches.sort((a, b) => Number(Boolean(b.update_available)) - Number(Boolean(a.update_available)) ||
+    (order === 'title' ? 0 : b[order] - a[order]) || compareNames(a.title, b.title));
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   page = Math.min(page, pages - 1);
 
@@ -161,12 +186,15 @@ function renderGrid() {
     const button = element('button', 'card-item');
     button.type = 'button';
     button.dataset.cardId = card.id;
-    button.setAttribute('aria-label', card.title);
+    button.setAttribute('aria-label', card.update_available ? `${card.title}, update available` : card.title);
     const info = element('div', 'card-info');
     info.append(
       element('span', 'card-name', card.title),
       element('span', 'card-date', order === 'created_at' ? `Imported ${date(card.created_at)}` : `Edited ${date(card.updated_at)}`),
     );
+    if (card.update_available) {
+      info.append(element('span', 'card-badge--update', 'Update available'));
+    }
     if (card.rating === 'like' || card.rating === 'dislike') {
       info.append(element('span', `card-rating card-rating--${card.rating}`, card.rating === 'like' ? 'Liked' : 'Disliked'));
     }
@@ -506,6 +534,7 @@ async function openCard(summary, button) {
   $('detail').hidden = false;
   $('card-preview').hidden = true;
   $('save-notice').hidden = true;
+  cardVersions.clear();
   showRating();
   likeButton.disabled = dislikeButton.disabled = true;
   $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = true;
@@ -528,6 +557,7 @@ async function openCard(summary, button) {
     $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = false;
     void loadLorebook(card, request);
     void loadConcepts(card.id);
+    void cardVersions.load(card, () => request === detailRequest && currentCard === card);
   } catch (error) {
     if (request !== detailRequest) return;
     $('detail-status').classList.add('is-error');
@@ -679,8 +709,10 @@ async function saveCard(event) {
   stopEdit();
   showCard(saved);
   notice('Changes saved to the shared library.');
-  void loadLorebook(saved, ++detailRequest);
+  const request = ++detailRequest;
+  void loadLorebook(saved, request);
   void loadConcepts(saved.id);
+  void cardVersions.load(saved, () => request === detailRequest && currentCard === saved);
 }
 
 function notice(text, error = false) {
@@ -814,6 +846,7 @@ function closeCard() {
   cardTrail = [];
   similarCards.show([]);
   similarConcepts.show([]);
+  cardVersions.clear();
   $('detail').hidden = true;
   $('portrait').replaceChildren();
   $('gallery-images').replaceChildren();

@@ -45,6 +45,7 @@ type Client struct {
 	duplicateMerge  bool
 	cardRatings     bool
 	preconditions   bool
+	cardVersions    bool
 	serverReadOnly  bool
 	readOnly        bool
 }
@@ -85,6 +86,7 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 		DuplicateMerge  int `json:"duplicate_merge"`
 		CardRatings     int `json:"card_ratings"`
 		Preconditions   int `json:"edit_preconditions"`
+		CardVersions    int `json:"card_versions"`
 		ReadOnly        int `json:"read_only"`
 	}
 	id := res.Header.Get(libraryHeader)
@@ -99,6 +101,7 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 	c.duplicateMerge = health.DuplicateMerge == 1
 	c.cardRatings = health.CardRatings == 1
 	c.preconditions = health.Preconditions == 1
+	c.cardVersions = health.CardVersions == 1
 	c.serverReadOnly = health.ReadOnly == 1
 	return c, nil
 }
@@ -108,6 +111,8 @@ func (c *Client) LibraryID() string { return c.libraryID }
 func (c *Client) SupportsDuplicateReview() bool { return c.duplicateReview }
 
 func (c *Client) SupportsDuplicateMerge() bool { return c.duplicateMerge }
+
+func (c *Client) SupportsCardVersions() bool { return c.cardVersions }
 
 // EditingSupported reports whether the companion has the capabilities that
 // the current desktop needs before it writes.
@@ -373,6 +378,39 @@ func (c *Client) RemoveGalleryImages(ctx context.Context, id string, assets []st
 	var remaining []string
 	err = c.json(ctx, http.MethodPost, path+"/gallery/remove", map[string][]string{"assets": assets}, &remaining)
 	return remaining, err
+}
+
+func (c *Client) ListCardVersions(ctx context.Context, id string) (store.CardVersionList, error) {
+	var list store.CardVersionList
+	path, err := itemPath("/cards", id)
+	if err == nil {
+		err = c.json(ctx, http.MethodGet, path+"/versions", nil, &list)
+	}
+	return list, err
+}
+
+func (c *Client) GetCardVersion(ctx context.Context, id string, version int) (store.CardVersion, error) {
+	var cv store.CardVersion
+	if version <= 0 {
+		return cv, errors.New("version must be positive")
+	}
+	path, err := itemPath("/cards", id)
+	if err == nil {
+		err = c.json(ctx, http.MethodGet, fmt.Sprintf("%s/versions/%d", path, version), nil, &cv)
+	}
+	return cv, err
+}
+
+func (c *Client) ApplyCardVersion(ctx context.Context, id string, version int, req store.ApplyCardVersionRequest) (store.ApplyCardVersionResult, error) {
+	var result store.ApplyCardVersionResult
+	if version <= 0 {
+		return result, errors.New("version must be positive")
+	}
+	path, err := itemPath("/cards", id)
+	if err == nil {
+		err = c.json(ctx, http.MethodPost, fmt.Sprintf("%s/versions/%d/apply", path, version), req, &result)
+	}
+	return result, err
 }
 
 func (c *Client) ListLorebooks(ctx context.Context, limit, offset int) ([]store.LorebookSummary, error) {

@@ -14,13 +14,14 @@ import (
 )
 
 type CardSummary struct {
-	ID         string   `json:"id"`
-	Title      string   `json:"title"`
-	CoverAsset *string  `json:"cover_asset"`
-	CreatedAt  int64    `json:"created_at"`
-	UpdatedAt  int64    `json:"updated_at"`
-	Tags       []string `json:"tags"`
-	Rating     string   `json:"rating,omitempty"`
+	ID              string   `json:"id"`
+	Title           string   `json:"title"`
+	CoverAsset      *string  `json:"cover_asset"`
+	CreatedAt       int64    `json:"created_at"`
+	UpdatedAt       int64    `json:"updated_at"`
+	Tags            []string `json:"tags"`
+	Rating          string   `json:"rating,omitempty"`
+	UpdateAvailable bool     `json:"update_available,omitempty"`
 }
 
 type BookLink struct {
@@ -132,6 +133,9 @@ func setBookLink(ctx context.Context, tx *sql.Tx, cardID string, link *BookLink)
 	if _, err := bookRevision(ctx, tx, link.ID, link.PinnedRevision); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM version_only_lorebooks WHERE lorebook_id = ?", link.ID); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `
 		INSERT INTO card_lorebooks VALUES (?, ?, ?)
 		ON CONFLICT(card_id) DO UPDATE SET lorebook_id=excluded.lorebook_id, pinned_revision=excluded.pinned_revision
@@ -174,70 +178,94 @@ func setCardMetadata(ctx context.Context, tx *sql.Tx, cardID string, metadata js
 }
 
 func (s *Store) CreateCard(ctx context.Context, doc json.RawMessage, cover *string, metadata json.RawMessage) (Card, error) {
-	cardID, _, _, err := s.createCard(ctx, doc, cover, metadata, nil, nil)
+	saved, err := s.createCard(ctx, doc, cover, metadata, nil)
 	if err != nil {
 		return Card{}, err
 	}
-	return s.GetCard(ctx, cardID)
+	return s.GetCard(ctx, saved.CardID)
 }
 
-func (s *Store) createCard(ctx context.Context, doc json.RawMessage, cover *string, metadata json.RawMessage, source *SiteSource, galleryAssets []string) (cardID, title string, duplicate bool, err error) {
+// createCard makes a card. A site save can match an existing card instead.
+func (s *Store) createCard(ctx context.Context, doc json.RawMessage, cover *string, metadata json.RawMessage, site *siteSave) (SiteImportResult, error) {
 	clean, title, book, err := cardParts(doc)
 	if err != nil {
-		return "", "", false, err
+		return SiteImportResult{}, err
 	}
+	var gallery []string
+	var contentHash string
+	if site != nil {
+		if err := coverExists(ctx, s.db, cover); err != nil {
+			return SiteImportResult{}, err
+		}
+		gallery = site.gallery
+		site.snapshot = cardSnapshot{document: clean, book: book, cover: cover}
+		if site.snapshot.artwork, err = artworkHash(s.assetsDir, cover); err != nil {
+			return SiteImportResult{}, err
+		}
+		if contentHash, err = site.snapshot.hash(); err != nil {
+			return SiteImportResult{}, err
+		}
+	}
+	result := SiteImportResult{CardName: title}
 	err = s.write(ctx, func(tx *sql.Tx) error {
-		var err error
-		if source != nil {
-			if len(galleryAssets) > 0 {
-				cardID, err = findSiteGalleryCard(ctx, tx, *source)
-			}
-			if err == nil && cardID == "" {
-				cardID, err = findSiteDuplicate(ctx, tx, title, clean, book)
+		var sources []json.RawMessage
+		if site != nil {
+			match, err := findSiteCard(ctx, tx, site.source, contentHash)
+			bySource := match != ""
+			if err == nil && match == "" {
+				match, err = findSiteDuplicate(ctx, tx, title, clean, book)
 			}
 			if err != nil {
 				return err
 			}
-			if cardID != "" {
-				duplicate = true
-				return addGalleryAssets(ctx, tx, cardID, galleryAssets)
+			if match != "" {
+				result, err = s.recordSiteSave(ctx, tx, match, bySource, *site)
+				return err
 			}
-		}
-		cardID, err = insertCard(ctx, tx, clean, title, cover)
-		if err != nil {
-			return err
-		}
-		if err := addGalleryAssets(ctx, tx, cardID, galleryAssets); err != nil {
-			return err
-		}
-		if err := setCardMetadata(ctx, tx, cardID, metadata); err != nil {
-			return err
-		}
-		var sources []json.RawMessage
-		if source != nil {
-			raw, err := json.Marshal(source)
+			raw, err := json.Marshal(site.source)
 			if err != nil {
 				return err
 			}
 			sources = []json.RawMessage{raw}
 		}
-		if err := relinkCardRating(ctx, tx, cardID, ratingKeys(clean, book, nil, sources, metadata)); err != nil || book == nil {
-			return err
-		}
-		l, err := newLorebook(ctx, tx, book)
+		cardID, err := insertCard(ctx, tx, clean, title, cover)
 		if err != nil {
 			return err
 		}
-		kind := "included"
-		if source != nil {
-			kind = "imported"
-		}
-		if err := recordLorebookOrigin(ctx, tx, l.ID, cardID, kind); err != nil {
+		result.CardID = cardID
+		if _, err := addGalleryAssets(ctx, tx, cardID, gallery); err != nil {
 			return err
 		}
-		return setBookLink(ctx, tx, cardID, &BookLink{ID: l.ID, PinnedRevision: &l.Revision})
+		if err := setCardMetadata(ctx, tx, cardID, metadata); err != nil {
+			return err
+		}
+		if err := relinkCardRating(ctx, tx, cardID, ratingKeys(clean, book, nil, sources, metadata)); err != nil {
+			return err
+		}
+		if book != nil {
+			l, err := newLorebook(ctx, tx, book)
+			if err != nil {
+				return err
+			}
+			kind := "included"
+			if site != nil {
+				kind = "imported"
+				site.snapshot.bookID, site.snapshot.bookRevision = &l.ID, &l.Revision
+			}
+			if err := recordLorebookOrigin(ctx, tx, l.ID, cardID, kind); err != nil {
+				return err
+			}
+			if err := setBookLink(ctx, tx, cardID, &BookLink{ID: l.ID, PinnedRevision: &l.Revision}); err != nil {
+				return err
+			}
+		}
+		if site != nil {
+			result.Result = SiteResultCreated
+			result.Version, err = s.recordFirstVersion(ctx, tx, cardID, *site)
+		}
+		return err
 	})
-	return cardID, title, duplicate, err
+	return result, err
 }
 
 // Use the same wrapped or flat document shape as cardFields.
@@ -258,14 +286,17 @@ func cardTags(raw []byte) []string {
 	return tags
 }
 
+const updateAvailableSQL = `COALESCE((SELECT MAX(v.version) FROM card_versions v WHERE v.card_id = c.id AND v.kind = 'upstream') > COALESCE(vs.applied_version, 0), 0)`
+
 func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary, error) {
 	if err := page(limit, offset); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, `+workingTagsSQL+`, COALESCE(cr.rating, '')
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, `+workingTagsSQL+`, COALESCE(cr.rating, ''), `+updateAvailableSQL+`
 		FROM cards c JOIN card_documents d ON d.card_id = c.id
 		LEFT JOIN card_ratings cr ON cr.card_id = c.id
+		LEFT JOIN card_version_state vs ON vs.card_id = c.id
 		ORDER BY c.updated_at DESC, c.id LIMIT ? OFFSET ?
 	`, limit, offset)
 	if err != nil {
@@ -276,7 +307,7 @@ func (s *Store) ListCards(ctx context.Context, limit, offset int) ([]CardSummary
 	for rows.Next() {
 		var c CardSummary
 		var tags []byte
-		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &tags, &c.Rating); err != nil {
+		if err := rows.Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &tags, &c.Rating, &c.UpdateAvailable); err != nil {
 			return nil, err
 		}
 		c.Tags = cardTags(tags)
@@ -309,16 +340,17 @@ func getCard(ctx context.Context, q querier, cardID string) (Card, error) {
 	var gallery string
 	var tags []byte
 	err := q.QueryRowContext(ctx, `
-		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document, `+workingTagsSQL+`, COALESCE(cr.rating, ''),
+		SELECT c.id, c.title, c.cover_asset, c.created_at, c.updated_at, d.document, `+workingTagsSQL+`, COALESCE(cr.rating, ''), `+updateAvailableSQL+`,
 			cl.lorebook_id, cl.pinned_revision, COALESCE(cl.pinned_revision,
 			(SELECT MAX(r.revision) FROM lorebook_revisions r WHERE r.lorebook_id = cl.lorebook_id)),
 			m.document, (SELECT json_group_array(asset ORDER BY position) FROM card_gallery WHERE card_id = c.id)
 		FROM cards c JOIN card_documents d ON d.card_id = c.id
 		LEFT JOIN card_ratings cr ON cr.card_id = c.id
+		LEFT JOIN card_version_state vs ON vs.card_id = c.id
 		LEFT JOIN card_lorebooks cl ON cl.card_id = c.id
 		LEFT JOIN card_metadata m ON m.card_id = c.id
 		WHERE c.id = ?
-	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &tags, &c.Rating, &bookID, &pin, &revision, &metadata, &gallery)
+	`, cardID).Scan(&c.ID, &c.Title, &c.CoverAsset, &c.CreatedAt, &c.UpdatedAt, &doc, &tags, &c.Rating, &c.UpdateAvailable, &bookID, &pin, &revision, &metadata, &gallery)
 	if err != nil {
 		return Card{}, missing(err, "card")
 	}

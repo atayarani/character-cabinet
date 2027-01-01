@@ -38,7 +38,7 @@ test('desktop ratings toggle, filter cards, and show grid badges', async () => {
   const context = vm.createContext({
     document: { getElementById: element, createElement: node, addEventListener() {} },
     window: { addEventListener() {} },
-    mountTagSearch: () => ({ match: () => fixtureCards, active: false, setCards() {}, setLoading() {} }),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({ match: () => fixtureCards, active: false, setCards() {}, setLoading() {} }),
     mountSimilarCards: () => ({ show() {} }),
     setTimeout() {},
     estimateCardDataTokens: () => 0,
@@ -70,6 +70,27 @@ test('desktop ratings toggle, filter cards, and show grid badges', async () => {
   assert.equal(badgeFor('c1'), 'Liked');
   assert.equal(badgeFor('c2'), 'Disliked');
   assert.equal(badgeFor('c3'), null);
+
+  fixtureCards.push({ id: 'c4', title: 'Delta', updated_at: 400, created_at: 50 });
+  fixtureCards[1].update_available = true;
+  fixtureCards[2].update_available = true;
+  element('sort').value = 'updated_at';
+  element('sort').handlers.change();
+  assert.deepEqual(gridTitles(), ['c2', 'c3', 'c4', 'c1']);
+  fixtureCards[2].created_at = 400;
+  element('sort').value = 'created_at';
+  element('sort').handlers.change();
+  assert.deepEqual(gridTitles(), ['c3', 'c2', 'c1', 'c4']);
+  element('sort').value = 'title';
+  element('sort').handlers.change();
+  assert.deepEqual(gridTitles(), ['c2', 'c3', 'c1', 'c4']);
+  fixtureCards.pop();
+  fixtureCards[1].update_available = false;
+  element('sort').handlers.change();
+  assert.deepEqual(gridTitles(), ['c3', 'c1', 'c2']);
+  fixtureCards[2].update_available = false;
+  element('sort').handlers.change();
+  assert.deepEqual(gridTitles(), ['c1', 'c2', 'c3']);
 
   element('rating-filter').value = 'like';
   element('rating-filter').handlers.change();

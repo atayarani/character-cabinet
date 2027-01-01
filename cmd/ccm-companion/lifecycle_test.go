@@ -31,7 +31,7 @@ func pendingLibrary(t *testing.T) (dir, asset string) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	if _, err := db.Exec("DROP TABLE card_rating_keys; DROP TABLE card_ratings; PRAGMA user_version = 6"); err != nil {
+	if _, err := db.Exec("DROP TABLE version_only_lorebooks; DROP TABLE card_version_state; DROP TABLE card_versions; DROP TABLE card_rating_keys; DROP TABLE card_ratings; PRAGMA user_version = 6"); err != nil {
 		t.Fatal(err)
 	}
 	return dir, filepath.Join(dir, "assets", stored.SHA256)

@@ -33,6 +33,8 @@ type SiteImportResult struct {
 	CardID    string `json:"card_id"`
 	CardName  string `json:"card_name"`
 	Duplicate bool   `json:"duplicate"`
+	Result    string `json:"result,omitempty"`
+	Version   int    `json:"version,omitempty"`
 }
 
 // ImportSiteCard accepts browser-fetched data. It never fetches a URL itself.
@@ -84,8 +86,9 @@ func (s *Store) ImportSiteCard(ctx context.Context, in SiteImport) (SiteImportRe
 		if err != nil {
 			return SiteImportResult{}, err
 		}
-		return SiteImportResult{*i.CardID, i.cardName, i.duplicate}, nil
+		return i.saved, nil
 	}
+	save := siteSave{source: in.Source, gallery: in.GalleryAssets, missingCover: in.CoverAsset == nil}
 	if in.CoverAsset == nil && in.Document != nil {
 		var blank bytes.Buffer
 		if err := WriteDefaultCover(&blank); err != nil {
@@ -97,28 +100,7 @@ func (s *Store) ImportSiteCard(ctx context.Context, in SiteImport) (SiteImportRe
 		}
 		in.CoverAsset = &asset.SHA256
 	}
-	cardID, name, duplicate, err := s.createCard(ctx, in.Document, in.CoverAsset, metadata, &in.Source, in.GalleryAssets)
-	return SiteImportResult{cardID, name, duplicate}, err
-}
-
-// Match gallery resaves by their upstream source even when the working card has local edits.
-func findSiteGalleryCard(ctx context.Context, tx *sql.Tx, source SiteSource) (string, error) {
-	var id string
-	err := tx.QueryRowContext(ctx, `
-		SELECT c.id FROM cards c
-		LEFT JOIN card_metadata m ON m.card_id = c.id
-		WHERE (json_extract(m.document, '$.importSource') = 'url' AND json_extract(m.document, '$.importSourceUrl') = ?)
-		OR EXISTS (
-			SELECT 1 FROM imports i WHERE i.card_id = c.id AND i.kind = 'card'
-			  AND json_extract(i.source, '$.site') = ?
-			  AND (json_extract(i.source, '$.url') = ? OR (? <> '' AND json_extract(i.source, '$.remote_id') = ?))
-		)
-		ORDER BY c.created_at, c.id LIMIT 1
-	`, source.URL, source.Site, source.URL, source.RemoteID, source.RemoteID).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
+	return s.createCard(ctx, in.Document, in.CoverAsset, metadata, &save)
 }
 
 func (s *Store) RemoveGalleryImages(ctx context.Context, cardID string, assets []string) ([]string, error) {
@@ -151,21 +133,29 @@ func (s *Store) RemoveGalleryImages(ctx context.Context, cardID string, assets [
 	return remaining, err
 }
 
-func addGalleryAssets(ctx context.Context, tx *sql.Tx, cardID string, assets []string) error {
+// addGalleryAssets reports whether it added a new image.
+func addGalleryAssets(ctx context.Context, tx *sql.Tx, cardID string, assets []string) (bool, error) {
+	added := false
 	for _, asset := range assets {
 		var mediaType string
 		err := tx.QueryRowContext(ctx, "SELECT media_type FROM assets WHERE sha256 = ?", asset).Scan(&mediaType)
 		if errors.Is(err, sql.ErrNoRows) || (err == nil && mediaType != "image/png") {
-			return fmt.Errorf("%w: gallery assets must be uploaded images", ErrInvalid)
+			return false, fmt.Errorf("%w: gallery assets must be uploaded images", ErrInvalid)
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO card_gallery (card_id, asset) VALUES (?, ?) ON CONFLICT (card_id, asset) DO NOTHING", cardID, asset); err != nil {
-			return err
+		res, err := tx.ExecContext(ctx, "INSERT INTO card_gallery (card_id, asset) VALUES (?, ?) ON CONFLICT (card_id, asset) DO NOTHING", cardID, asset)
+		if err != nil {
+			return false, err
 		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		added = added || n > 0
 	}
-	return nil
+	return added, nil
 }
 
 // The working-content projection follows Ardia's site duplicate check. Sort tags

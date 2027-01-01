@@ -33,8 +33,8 @@ type Import struct {
 	LorebookRevision *int64          `json:"lorebook_revision"`
 	ImportedAt       int64           `json:"imported_at"`
 	ImageLorebooks   []ImageLorebook `json:"image_lorebooks,omitempty"`
-	cardName         string
 	duplicate        bool
+	saved            SiteImportResult
 }
 
 func (s *Store) Import(ctx context.Context, request ImportRequest) (Import, error) {
@@ -131,12 +131,26 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 		}
 	}
 
-	i := Import{ID: id(), ImportRequest: request, ImportedAt: now(), cardName: title}
+	i := Import{ID: id(), ImportRequest: request, ImportedAt: now()}
 	i.Metadata = nil
 	i.Document = nil
 	i.siteFallback = nil
 	i.galleryAssets = nil
 	isNewCard := i.Kind == "card" && i.CardID == nil
+	var save siteSave
+	var contentHash string
+	if isNewCard && site != nil {
+		save = siteSave{source: *site, snapshot: cardSnapshot{document: doc, book: book}, asset: i.Asset, gallery: request.galleryAssets}
+		if image {
+			save.snapshot.cover = &i.Asset
+			if save.snapshot.artwork, err = artworkHash(s.assetsDir, &i.Asset); err != nil {
+				return Import{}, err
+			}
+		}
+		if contentHash, err = save.snapshot.hash(); err != nil {
+			return Import{}, err
+		}
+	}
 	err = s.write(ctx, func(tx *sql.Tx) error {
 		// Web saves are idempotent. Local imports still create separate books.
 		if site != nil && i.Kind == "lorebook" {
@@ -153,11 +167,8 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 		}
 		if isNewCard {
 			if site != nil {
-				var match string
-				var err error
-				if len(request.galleryAssets) > 0 {
-					match, err = findSiteGalleryCard(ctx, tx, *site)
-				}
+				match, err := findSiteCard(ctx, tx, *site, contentHash)
+				bySource := match != ""
 				if err == nil && match == "" && request.Document == nil {
 					match, err = findOriginalImport(ctx, tx, i.Asset)
 				}
@@ -168,8 +179,13 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 					return err
 				}
 				if match != "" {
-					i.CardID, i.duplicate = &match, true
-					return addGalleryAssets(ctx, tx, match, request.galleryAssets)
+					i.CardID = &match
+					save.receipt = func(c cardSnapshot) error {
+						i.LorebookID, i.LorebookRevision = c.bookID, c.bookRevision
+						return insertReceipt(ctx, tx, &i, image, embedded)
+					}
+					i.saved, err = s.recordSiteSave(ctx, tx, match, bySource, save)
+					return err
 				}
 			}
 			var cover *string
@@ -181,7 +197,7 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 				return err
 			}
 			i.CardID = &cardID
-			if err := addGalleryAssets(ctx, tx, cardID, request.galleryAssets); err != nil {
+			if _, err := addGalleryAssets(ctx, tx, cardID, request.galleryAssets); err != nil {
 				return err
 			}
 			if err := setCardMetadata(ctx, tx, cardID, request.Metadata); err != nil {
@@ -208,21 +224,16 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 				}
 			}
 		}
-		if _, err := tx.ExecContext(ctx, "INSERT INTO imports VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			i.ID, i.Kind, i.Asset, i.CardID, i.LorebookID, i.LorebookRevision, string(i.Source), i.ImportedAt); err != nil {
+		if err := insertReceipt(ctx, tx, &i, image, embedded); err != nil {
 			return err
 		}
-		if image && i.LorebookID != nil {
-			relation := "attached"
-			if embedded {
-				relation = "embedded"
-			}
-			rel := ImageLorebook{*i.LorebookID, *i.LorebookRevision, relation}
-			if _, err := tx.ExecContext(ctx, "INSERT INTO image_lorebooks VALUES (?, ?, ?, ?)",
-				i.ID, rel.ID, rel.Revision, rel.Relation); err != nil {
+		if isNewCard && site != nil {
+			save.snapshot.bookID, save.snapshot.bookRevision = i.LorebookID, i.LorebookRevision
+			version, err := s.recordFirstVersion(ctx, tx, *i.CardID, save)
+			if err != nil {
 				return err
 			}
-			i.ImageLorebooks = []ImageLorebook{rel}
+			i.saved = SiteImportResult{CardID: *i.CardID, CardName: title, Result: SiteResultCreated, Version: version}
 		}
 		if isNewCard && i.LorebookID != nil {
 			return setBookLink(ctx, tx, *i.CardID, &BookLink{ID: *i.LorebookID, PinnedRevision: i.LorebookRevision})
@@ -230,6 +241,24 @@ func (s *Store) importAsset(ctx context.Context, request ImportRequest, site *Si
 		return nil
 	})
 	return i, err
+}
+
+func insertReceipt(ctx context.Context, tx *sql.Tx, i *Import, image, embedded bool) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO imports VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+		i.ID, i.Kind, i.Asset, i.CardID, i.LorebookID, i.LorebookRevision, string(i.Source), i.ImportedAt); err != nil {
+		return err
+	}
+	if !image || i.LorebookID == nil {
+		return nil
+	}
+	relation := "attached"
+	if embedded {
+		relation = "embedded"
+	}
+	rel := ImageLorebook{*i.LorebookID, *i.LorebookRevision, relation}
+	i.ImageLorebooks = []ImageLorebook{rel}
+	_, err := tx.ExecContext(ctx, "INSERT INTO image_lorebooks VALUES (?, ?, ?, ?)", i.ID, rel.ID, rel.Revision, rel.Relation)
+	return err
 }
 
 const importColumns = "id, kind, asset, card_id, lorebook_id, lorebook_revision, source, imported_at"

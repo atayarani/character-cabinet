@@ -175,7 +175,8 @@ func (s *Store) ListLorebooks(ctx context.Context, limit, offset int) ([]Loreboo
 		SELECT l.id, r.revision, r.title, r.created_at
 		FROM lorebooks l JOIN lorebook_revisions r ON r.lorebook_id = l.id AND r.revision = (
 			SELECT MAX(revision) FROM lorebook_revisions WHERE lorebook_id = l.id
-		) ORDER BY r.created_at DESC, l.id LIMIT ? OFFSET ?
+		) WHERE l.id NOT IN (SELECT lorebook_id FROM version_only_lorebooks)
+		ORDER BY r.created_at DESC, l.id LIMIT ? OFFSET ?
 	`, limit, offset)
 	if err != nil {
 		return nil, err

@@ -94,3 +94,57 @@ func TestLibraryBackupAndRestore(t *testing.T) {
 		t.Fatalf("restore did not preserve original bytes: %v", err)
 	}
 }
+
+func TestBackupAndRestorePreservesCardVersions(t *testing.T) {
+	ctx := t.Context()
+	data := filepath.Join(t.TempDir(), "library")
+	live, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v1, err := live.ImportSiteCard(ctx, store.SiteImport{
+		Source:   store.SiteSource{Site: "chub", URL: "https://chub.ai/characters/a/b", RemoteID: "42"},
+		Document: []byte(`{"spec":"chara_card_v3","data":{"name":"Versioned","description":"v1"}}`),
+	})
+	if err != nil {
+		live.Close()
+		t.Fatal(err)
+	}
+	if _, err := live.ImportSiteCard(ctx, store.SiteImport{
+		Source:   store.SiteSource{Site: "chub", URL: "https://chub.ai/characters/a/b", RemoteID: "42"},
+		Document: []byte(`{"spec":"chara_card_v3","data":{"name":"Versioned","description":"v2"}}`),
+	}); err != nil {
+		live.Close()
+		t.Fatal(err)
+	}
+	before, err := live.ListCardVersions(ctx, v1.CardID)
+	if err != nil {
+		live.Close()
+		t.Fatal(err)
+	}
+	if _, err := live.ApplyCardVersion(ctx, v1.CardID, 2, store.ApplyCardVersionRequest{StateToken: before.StateToken}); err != nil {
+		live.Close()
+		t.Fatal(err)
+	}
+	backup, err := verifiedBackup(data)
+	if err != nil {
+		live.Close()
+		t.Fatal(err)
+	}
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+	restoredDir := filepath.Join(t.TempDir(), "restored")
+	if _, err := restoreLibrary(restoredDir, backup); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.OpenExisting(restoredDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	after, err := restored.ListCardVersions(ctx, v1.CardID)
+	if err != nil || len(after.Versions) != 3 || after.AppliedVersion == nil || *after.AppliedVersion != 2 || after.BaselineState != store.BaselineKnown {
+		t.Fatalf("restored versions mismatch: %+v, %v", after, err)
+	}
+}

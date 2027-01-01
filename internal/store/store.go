@@ -47,6 +47,9 @@ var schemaV6 string
 //go:embed schema_v7.sql
 var schemaV7 string
 
+//go:embed schema_v8.sql
+var schemaV8 string
+
 type Store struct {
 	db        *sql.DB
 	assetsDir string
@@ -56,7 +59,7 @@ type Store struct {
 
 const databaseName = "library.sqlite3"
 
-var migrations = [...]*string{&schema, &schemaV2, &schemaV3, &schemaV4, &schemaV5, &schemaV6, &schemaV7}
+var migrations = [...]*string{&schema, &schemaV2, &schemaV3, &schemaV4, &schemaV5, &schemaV6, &schemaV7, &schemaV8}
 
 var (
 	ErrNoLibrary     = errors.New("no library exists at this location")
@@ -225,8 +228,13 @@ func Open(directory string) (*Store, error) {
 		if version < 0 || version > len(migrations) {
 			err = fmt.Errorf("unsupported database schema version %d", version)
 		} else {
-			for _, migration := range migrations[version:] {
-				if _, err = db.Exec(*migration); err != nil {
+			for i := version; i < len(migrations); i++ {
+				if i == 7 {
+					err = migrateToV8(context.Background(), db, assetsDir)
+				} else {
+					_, err = db.Exec(*migrations[i])
+				}
+				if err != nil {
 					break
 				}
 			}

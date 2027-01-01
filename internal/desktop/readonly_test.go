@@ -80,6 +80,10 @@ func TestReadOnlyDesktopRejectsEveryWrite(t *testing.T) {
 			_, err := library.MergeDuplicateCards(ctx, card.ID, other.ID, "", "token")
 			return err
 		},
+		"ApplyCardVersion": func() error {
+			_, err := library.ApplyCardVersion(ctx, card.ID, 1, store.ApplyCardVersionRequest{StateToken: "token"})
+			return err
+		},
 	}
 	for name, write := range writes {
 		if err := write(); !errors.Is(err, libraryclient.ErrReadOnly) {

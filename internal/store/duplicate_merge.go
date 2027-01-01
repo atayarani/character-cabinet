@@ -300,6 +300,8 @@ func previewDuplicateMerge(ctx context.Context, tx *sql.Tx, survivorID, otherID,
 		`SELECT coalesce(json_group_array(json_array(import_id,lorebook_id,revision,relation)),'[]') FROM (SELECT * FROM image_lorebooks WHERE import_id IN (SELECT id FROM imports WHERE card_id IN (?,?)) ORDER BY import_id,lorebook_id,revision,relation)`,
 		`SELECT coalesce(json_group_array(json_array(source_id,card_id,payload_sha256,metadata,copied_at)),'[]') FROM (SELECT * FROM ardia_copies WHERE card_id IN (?,?) ORDER BY source_id)`,
 		`SELECT coalesce(json_group_array(json_array(lorebook_id,card_id,card_title,kind)),'[]') FROM (SELECT * FROM lorebook_origins WHERE card_id IN (?,?) ORDER BY lorebook_id)`,
+		`SELECT coalesce(json_group_array(json_array(id,card_id,version,kind,content_hash)),'[]') FROM (SELECT * FROM card_versions WHERE card_id IN (?,?) ORDER BY card_id,version)`,
+		`SELECT coalesce(json_group_array(json_array(card_id,applied_version,baseline_state)),'[]') FROM (SELECT * FROM card_version_state WHERE card_id IN (?,?) ORDER BY card_id)`,
 	}
 	h := sha256.New()
 	enc := json.NewEncoder(h)
@@ -357,6 +359,9 @@ func (s *Store) MergeDuplicates(ctx context.Context, survivorID, otherID, coverA
 			if _, err := tx.ExecContext(ctx, `INSERT INTO card_gallery(card_id,asset) VALUES (?,?)`, survivorID, asset); err != nil {
 				return err
 			}
+		}
+		if err := mergeCardVersions(ctx, tx, survivorID, otherID); err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM card_ratings WHERE card_id=?`, otherID); err != nil {
 			return err

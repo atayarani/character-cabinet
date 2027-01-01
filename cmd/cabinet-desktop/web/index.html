@@ -149,6 +149,11 @@
               <button class="ccm-btn ccm-btn--secondary" id="manage-linked-book" type="button">Change link</button>
             </div>
           </details>
+          <details class="cc-preview-block" id="card-versions" hidden>
+            <summary class="cc-preview-label" id="card-versions-summary">Version history</summary>
+            <p id="card-versions-status" class="save-notice" role="status" hidden></p>
+            <ul id="card-versions-list" class="version-list"></ul>
+          </details>
           <details class="cc-preview-block" id="card-gallery" hidden>
             <summary class="cc-preview-label" id="gallery-title">Gallery</summary>
             <fieldset class="gallery-tools" id="gallery-tools" aria-label="Gallery images">
@@ -268,7 +273,7 @@
   <dialog class="editor-dialog" id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
     <form method="dialog">
       <h2 id="delete-title">Delete card?</h2>
-      <p id="delete-description">This cannot be undone. The original asset and lorebook will remain.</p>
+      <p id="delete-description">This cannot be undone. It also deletes the version history. The original asset and lorebook will remain.</p>
       <div class="editor-dialog-actions">
         <button class="ccm-btn ccm-btn--secondary" value="cancel" autofocus>Cancel</button>
         <button class="ccm-btn ccm-btn--secondary delete-action" value="delete">Delete card</button>
@@ -283,6 +288,36 @@
       <div class="editor-dialog-actions">
         <button class="ccm-btn ccm-btn--secondary" value="cancel" autofocus>Cancel</button>
         <button class="ccm-btn ccm-btn--secondary delete-action" value="remove">Remove images</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="editor-dialog version-dialog" id="version-compare-dialog" aria-labelledby="version-compare-title">
+    <form method="dialog" class="version-dialog-head">
+      <h2 id="version-compare-title">Compare version</h2>
+      <div class="book-actions">
+        <button class="ccm-btn ccm-btn--primary version-apply-btn" id="version-compare-apply" type="button" hidden>Apply update</button>
+        <button class="ccm-btn ccm-btn--secondary" value="close" autofocus>Close</button>
+      </div>
+    </form>
+    <p id="version-compare-status" class="save-notice" role="status" hidden></p>
+    <div id="version-compare-body" class="version-compare-body"></div>
+  </dialog>
+
+  <dialog class="editor-dialog" id="version-apply-dialog" aria-labelledby="version-apply-title">
+    <form id="version-apply-form" method="dialog">
+      <h2 id="version-apply-title">Apply version</h2>
+      <fieldset class="version-apply-options">
+        <legend>Choose components to replace</legend>
+        <label class="version-check"><input type="checkbox" id="version-apply-content" checked> <span>Character content</span> <span class="editor-hint" id="version-apply-content-note"></span></label>
+        <label class="version-check"><input type="checkbox" id="version-apply-cover" checked> <span>Cover artwork</span> <span class="editor-hint" id="version-apply-cover-note"></span></label>
+        <label class="version-check"><input type="checkbox" id="version-apply-lorebook" checked> <span>Linked lorebook</span> <span class="editor-hint" id="version-apply-lorebook-note"></span></label>
+      </fieldset>
+      <p class="editor-hint">Your current card will remain available in version history. Private notes, ratings, and gallery images stay unchanged. Shared lorebooks are never modified.</p>
+      <p id="version-apply-status" class="save-notice" role="status" hidden></p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" value="cancel">Cancel</button>
+        <button class="ccm-btn ccm-btn--primary" id="version-apply-submit" type="submit">Apply update</button>
       </div>
     </form>
   </dialog>

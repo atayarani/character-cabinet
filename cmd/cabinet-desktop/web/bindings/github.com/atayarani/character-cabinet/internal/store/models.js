@@ -10,6 +10,108 @@ import { Create as $Create } from "/wails/runtime.js";
 // @ts-ignore: Unused imports
 import * as json$0 from "../../../../../encoding/json/models.js";
 
+export class ApplyCardVersionRequest {
+    /**
+     * Creates a new ApplyCardVersionRequest instance.
+     * @param {Partial<ApplyCardVersionRequest>} [$$source = {}] - The source object to create the ApplyCardVersionRequest.
+     */
+    constructor($$source = {}) {
+        if (!("state_token" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["state_token"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["content"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["cover"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | null | undefined}
+             */
+            this["lorebook"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ApplyCardVersionRequest instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ApplyCardVersionRequest}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ApplyCardVersionRequest(/** @type {Partial<ApplyCardVersionRequest>} */($$parsedSource));
+    }
+}
+
+export class ApplyCardVersionResult {
+    /**
+     * Creates a new ApplyCardVersionResult instance.
+     * @param {Partial<ApplyCardVersionResult>} [$$source = {}] - The source object to create the ApplyCardVersionResult.
+     */
+    constructor($$source = {}) {
+        if (!("card" in $$source)) {
+            /**
+             * @member
+             * @type {Card}
+             */
+            this["card"] = (new Card());
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["checkpoint_version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["applied_version"] = undefined;
+        }
+        if (!("state_token" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["state_token"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ApplyCardVersionResult instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ApplyCardVersionResult}
+     */
+    static createFrom($$source = {}) {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("card" in $$parsedSource) {
+            $$parsedSource["card"] = $$createField0_0($$parsedSource["card"]);
+        }
+        return new ApplyCardVersionResult(/** @type {Partial<ApplyCardVersionResult>} */($$parsedSource));
+    }
+}
+
 export class Card {
     /**
      * Creates a new Card instance.
@@ -65,6 +167,13 @@ export class Card {
              */
             this["rating"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["update_available"] = undefined;
+        }
         if (!("document" in $$source)) {
             /**
              * @member
@@ -110,18 +219,18 @@ export class Card {
      * @returns {Card}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType0;
-        const $$createField8_0 = $$createType2;
-        const $$createField11_0 = $$createType0;
+        const $$createField5_0 = $$createType1;
+        const $$createField9_0 = $$createType3;
+        const $$createField12_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
         if ("lorebook" in $$parsedSource) {
-            $$parsedSource["lorebook"] = $$createField8_0($$parsedSource["lorebook"]);
+            $$parsedSource["lorebook"] = $$createField9_0($$parsedSource["lorebook"]);
         }
         if ("gallery_assets" in $$parsedSource) {
-            $$parsedSource["gallery_assets"] = $$createField11_0($$parsedSource["gallery_assets"]);
+            $$parsedSource["gallery_assets"] = $$createField12_0($$parsedSource["gallery_assets"]);
         }
         return new Card(/** @type {Partial<Card>} */($$parsedSource));
     }
@@ -264,6 +373,13 @@ export class CardSummary {
              */
             this["rating"] = undefined;
         }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {boolean | undefined}
+             */
+            this["update_available"] = undefined;
+        }
 
         Object.assign(this, $$source);
     }
@@ -274,12 +390,310 @@ export class CardSummary {
      * @returns {CardSummary}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType0;
+        const $$createField5_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("tags" in $$parsedSource) {
             $$parsedSource["tags"] = $$createField5_0($$parsedSource["tags"]);
         }
         return new CardSummary(/** @type {Partial<CardSummary>} */($$parsedSource));
+    }
+}
+
+export class CardVersion {
+    /**
+     * Creates a new CardVersion instance.
+     * @param {Partial<CardVersion>} [$$source = {}] - The source object to create the CardVersion.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("version" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["version"] = 0;
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["cover_asset"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["lorebook_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["lorebook_revision"] = undefined;
+        }
+        if (!("source" in $$source)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage}
+             */
+            this["source"] = null;
+        }
+        if (!("content_hash" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["content_hash"] = "";
+        }
+        if (!("created_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["created_at"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * ChangedFields compares an upstream version with the previous upstream version.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["changed_fields"] = undefined;
+        }
+        if (!("document" in $$source)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage}
+             */
+            this["document"] = null;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage | undefined}
+             */
+            this["lorebook"] = undefined;
+        }
+        if (!("differences" in $$source)) {
+            /**
+             * @member
+             * @type {VersionDifferences}
+             */
+            this["differences"] = (new VersionDifferences());
+        }
+        if (!("state_token" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["state_token"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardVersion instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CardVersion}
+     */
+    static createFrom($$source = {}) {
+        const $$createField9_0 = $$createType1;
+        const $$createField12_0 = $$createType4;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("changed_fields" in $$parsedSource) {
+            $$parsedSource["changed_fields"] = $$createField9_0($$parsedSource["changed_fields"]);
+        }
+        if ("differences" in $$parsedSource) {
+            $$parsedSource["differences"] = $$createField12_0($$parsedSource["differences"]);
+        }
+        return new CardVersion(/** @type {Partial<CardVersion>} */($$parsedSource));
+    }
+}
+
+export class CardVersionList {
+    /**
+     * Creates a new CardVersionList instance.
+     * @param {Partial<CardVersionList>} [$$source = {}] - The source object to create the CardVersionList.
+     */
+    constructor($$source = {}) {
+        if (!("card_id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["card_id"] = "";
+        }
+        if (!("baseline_state" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["baseline_state"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["applied_version"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["latest_upstream_version"] = undefined;
+        }
+        if (!("update_available" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["update_available"] = false;
+        }
+        if (!("state_token" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["state_token"] = "";
+        }
+        if (!("versions" in $$source)) {
+            /**
+             * @member
+             * @type {CardVersionSummary[]}
+             */
+            this["versions"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardVersionList instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CardVersionList}
+     */
+    static createFrom($$source = {}) {
+        const $$createField6_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("versions" in $$parsedSource) {
+            $$parsedSource["versions"] = $$createField6_0($$parsedSource["versions"]);
+        }
+        return new CardVersionList(/** @type {Partial<CardVersionList>} */($$parsedSource));
+    }
+}
+
+export class CardVersionSummary {
+    /**
+     * Creates a new CardVersionSummary instance.
+     * @param {Partial<CardVersionSummary>} [$$source = {}] - The source object to create the CardVersionSummary.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("version" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["version"] = 0;
+        }
+        if (!("kind" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["kind"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["cover_asset"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | null | undefined}
+             */
+            this["lorebook_id"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["lorebook_revision"] = undefined;
+        }
+        if (!("source" in $$source)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage}
+             */
+            this["source"] = null;
+        }
+        if (!("content_hash" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["content_hash"] = "";
+        }
+        if (!("created_at" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["created_at"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * ChangedFields compares an upstream version with the previous upstream version.
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["changed_fields"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CardVersionSummary instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {CardVersionSummary}
+     */
+    static createFrom($$source = {}) {
+        const $$createField9_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("changed_fields" in $$parsedSource) {
+            $$parsedSource["changed_fields"] = $$createField9_0($$parsedSource["changed_fields"]);
+        }
+        return new CardVersionSummary(/** @type {Partial<CardVersionSummary>} */($$parsedSource));
     }
 }
 
@@ -313,8 +727,8 @@ export class DuplicateGroup {
      * @returns {DuplicateGroup}
      */
     static createFrom($$source = {}) {
-        const $$createField0_0 = $$createType0;
-        const $$createField1_0 = $$createType4;
+        const $$createField0_0 = $$createType1;
+        const $$createField1_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("card_ids" in $$parsedSource) {
             $$parsedSource["card_ids"] = $$createField0_0($$parsedSource["card_ids"]);
@@ -398,10 +812,10 @@ export class DuplicateMergePreview {
      * @returns {DuplicateMergePreview}
      */
     static createFrom($$source = {}) {
-        const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType0;
-        const $$createField4_0 = $$createType0;
-        const $$createField7_0 = $$createType2;
+        const $$createField2_0 = $$createType1;
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType1;
+        const $$createField7_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("blocked_reasons" in $$parsedSource) {
             $$parsedSource["blocked_reasons"] = $$createField2_0($$parsedSource["blocked_reasons"]);
@@ -529,7 +943,7 @@ export class Lorebook {
      * @returns {Lorebook}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType6;
+        const $$createField5_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin" in $$parsedSource) {
             $$parsedSource["origin"] = $$createField5_0($$parsedSource["origin"]);
@@ -671,11 +1085,60 @@ export class ResolvedBookLink {
     }
 }
 
+/**
+ * VersionDifferences reports the components that differ from the working copy.
+ */
+export class VersionDifferences {
+    /**
+     * Creates a new VersionDifferences instance.
+     * @param {Partial<VersionDifferences>} [$$source = {}] - The source object to create the VersionDifferences.
+     */
+    constructor($$source = {}) {
+        if (!("content" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["content"] = false;
+        }
+        if (!("cover" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["cover"] = false;
+        }
+        if (!("lorebook" in $$source)) {
+            /**
+             * @member
+             * @type {boolean}
+             */
+            this["lorebook"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new VersionDifferences instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {VersionDifferences}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new VersionDifferences(/** @type {Partial<VersionDifferences>} */($$parsedSource));
+    }
+}
+
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = ResolvedBookLink.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = DuplicatePair.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = LorebookOrigin.createFrom;
-const $$createType6 = $Create.Nullable($$createType5);
+const $$createType0 = Card.createFrom;
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = ResolvedBookLink.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = VersionDifferences.createFrom;
+const $$createType5 = CardVersionSummary.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = DuplicatePair.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = LorebookOrigin.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);

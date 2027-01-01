@@ -28,7 +28,7 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
-		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1, "duplicate_merge": 1, "card_ratings": 1, "edit_preconditions": 1}
+		health := map[string]int{"api_version": 1, "ardia_migration": 1, "ardia_library": 1, "ardia_site_import": 1, "ardia_site_processing": 1, "ardia_png_export": 1, "chub_gallery": 1, "site_gallery": 1, "chub_site_data": 1, "site_documents": 1, "duplicate_review": 1, "duplicate_merge": 1, "card_ratings": 1, "edit_preconditions": 1, "card_versions": 1}
 		if similarConcepts != nil {
 			health["similar_concepts"] = 1
 		}
@@ -61,6 +61,9 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	mux.HandleFunc("PUT /v1/cards/{id}/rating", s.setCardRating)
 	mux.HandleFunc("DELETE /v1/cards/{id}", s.deleteCard)
 	mux.HandleFunc("POST /v1/cards/{id}/gallery/remove", s.removeGalleryImages)
+	mux.HandleFunc("GET /v1/cards/{id}/versions", s.listCardVersions)
+	mux.HandleFunc("GET /v1/cards/{id}/versions/{version}", s.getCardVersion)
+	mux.HandleFunc("POST /v1/cards/{id}/versions/{version}/apply", s.applyCardVersion)
 	mux.HandleFunc("GET /v1/ratings", s.listRatings)
 	mux.HandleFunc("GET /v1/lorebooks", s.listLorebooks)
 	mux.HandleFunc("POST /v1/lorebooks", s.createLorebook)
@@ -448,6 +451,44 @@ func (s server) importSiteCard(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, status, result, err)
+}
+
+func versionParam(r *http.Request) (int, error) {
+	v, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil || v <= 0 {
+		return 0, fmt.Errorf("%w: version must be a positive integer", store.ErrInvalid)
+	}
+	return v, nil
+}
+
+func (s server) listCardVersions(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.ListCardVersions(r.Context(), r.PathValue("id"))
+	reply(w, http.StatusOK, list, err)
+}
+
+func (s server) getCardVersion(w http.ResponseWriter, r *http.Request) {
+	v, err := versionParam(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	version, err := s.store.GetCardVersion(r.Context(), r.PathValue("id"), v)
+	reply(w, http.StatusOK, version, err)
+}
+
+func (s server) applyCardVersion(w http.ResponseWriter, r *http.Request) {
+	v, err := versionParam(r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	in, err := decode[store.ApplyCardVersionRequest](w, r)
+	if err != nil {
+		reply(w, 0, nil, err)
+		return
+	}
+	result, err := s.store.ApplyCardVersion(r.Context(), r.PathValue("id"), v, in)
+	reply(w, http.StatusOK, result, err)
 }
 
 func (s server) importAsset(w http.ResponseWriter, r *http.Request) {
