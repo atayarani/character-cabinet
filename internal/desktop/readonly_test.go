@@ -1,13 +1,18 @@
 package desktop_test
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
+	"github.com/atayarani/character-cabinet/internal/api"
 	"github.com/atayarani/character-cabinet/internal/desktop"
 	"github.com/atayarani/character-cabinet/internal/libraryclient"
 	"github.com/atayarani/character-cabinet/internal/store"
@@ -121,5 +126,62 @@ func TestStaleLorebookDraftIsRejected(t *testing.T) {
 	}
 	if _, err := library.SaveLorebookDraft(ctx, book.ID, `{"name":"Stale","entries":[]}`, book.Revision); err == nil {
 		t.Fatal("a stale draft replaced a newer revision")
+	}
+}
+
+func TestReadOnlyDesktopRejectsConversationWrites(t *testing.T) {
+	ctx := t.Context()
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
+	archiveToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{2}, 32))
+	companion := httptest.NewUnstartedServer(nil)
+	companion.Config.Handler = api.NewWithArchiveToken(db, companion.Listener.Addr().String(), "", token, archiveToken, nil)
+	companion.Start()
+	defer companion.Close()
+	client, err := libraryclient.Connect(ctx, companion.Listener.Addr().(*net.TCPAddr).Port, token, db.LibraryID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client, err = client.WithArchiveToken(archiveToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writable := desktop.NewLibrary(client)
+	saved, err := writable.SaveConversation(ctx, store.Conversation{
+		Source:   "text",
+		Messages: []store.ConversationMessage{{Speaker: "User", Revisions: []store.ConversationRevision{{Text: "hello"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro := desktop.NewLibrary(client.ReadOnly())
+	if !ro.SupportsConversations() {
+		t.Fatal("expected archive capability in read-only mode")
+	}
+	if list, err := ro.ListConversations(ctx); err != nil || len(list) != 1 {
+		t.Fatalf("read-only list failed: %#v %v", list, err)
+	}
+	if got, err := ro.GetConversation(ctx, saved.ID); err != nil || got.ID != saved.ID {
+		t.Fatalf("read-only get failed: %#v %v", got, err)
+	}
+	writes := map[string]func() error{
+		"SaveConversation": func() error {
+			_, err := ro.SaveConversation(ctx, store.Conversation{Source: "text", Messages: []store.ConversationMessage{}})
+			return err
+		},
+		"RelinkConversation": func() error { return ro.RelinkConversation(ctx, saved.ID, "") },
+		"DeleteConversation": func() error { return ro.DeleteConversation(ctx, saved.ID) },
+	}
+	for name, write := range writes {
+		if err := write(); !errors.Is(err, libraryclient.ErrReadOnly) {
+			t.Errorf("%s = %v, want read-only error", name, err)
+		}
+	}
+	if list, err := writable.ListConversations(ctx); err != nil || len(list) != 1 || list[0].ID != saved.ID {
+		t.Fatalf("read-only call changed archive: %#v %v", list, err)
 	}
 }

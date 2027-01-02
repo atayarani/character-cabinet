@@ -290,7 +290,17 @@ func (s *Session) dial() (*libraryclient.Client, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return libraryclient.Connect(ctx, s.opts.Port, token, "")
+	client, err := libraryclient.Connect(ctx, s.opts.Port, token, "")
+	if err != nil {
+		return nil, err
+	}
+	// An older companion may not have an archive token. Keep core access working.
+	if archive, err := companion.ReadPrivateFile(filepath.Join(s.opts.ConfigDir, "archive-token"), 128); err == nil {
+		if withArchive, err := client.WithArchiveToken(string(archive)); err == nil {
+			client = withArchive
+		}
+	}
+	return client, nil
 }
 
 // expected is the library that the user paired, if any.

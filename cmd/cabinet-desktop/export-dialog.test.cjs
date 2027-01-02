@@ -22,7 +22,7 @@ test('export chooses a format for galleries and exports PNG directly otherwise',
   const context = vm.createContext({
     document: { getElementById: element, addEventListener(name, handler) { if (name === 'keydown') keydown = handler; } },
     window: { addEventListener() {} },
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({}), mountSimilarCards: () => ({}),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({}), mountSimilarCards: () => ({}),
     ExportPNG: async id => { calls.push(['png', id]); return result; },
     ExportCharX: async id => { calls.push(['charx', id]); return pending ? pending : result; },
   });
@@ -107,7 +107,7 @@ test('gallery removal keeps controls disabled if export is active when it finish
   const context = vm.createContext({
     document: { getElementById: element, addEventListener() {} },
     window: { addEventListener() {} },
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({}), mountSimilarCards: () => ({}),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({}), mountSimilarCards: () => ({}),
     RemoveGalleryImages: () => pending,
   });
   const source = readFileSync(`${__dirname}/web/manager.js`, 'utf8');

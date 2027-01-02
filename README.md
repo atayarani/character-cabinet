@@ -409,8 +409,9 @@ Private conversation endpoints require the separate `~/.config/character-card-ma
 | Method and path | Contract |
 |---|---|
 | `GET /v1/health` | Returns API and Ardia feature versions. Authenticated responses identify the database in `X-CCM-Library-ID`. If a request supplies that header, the companion rejects a different library before executing the request. |
-| `POST /v1/conversations` | Create one private conversation with `{source, source_ref, messages:[{speaker, revisions:[{text}]}]}`. The companion assigns the conversation, message, and revision IDs. Supplying IDs is rejected. This operation never overwrites an existing conversation. |
-| `GET /v1/conversations/{id}`, `DELETE /v1/conversations/{id}` | Read or delete a private conversation by ID. Deletion does not change earlier backups. |
+| `POST /v1/conversations` | Create one private conversation with `{source, source_ref, title?, card_id?, metadata?, messages:[{speaker, timestamp?, selected?, metadata?, revisions:[{text, timestamp?, metadata?}]}]}`. The companion assigns the conversation, message, and revision IDs. Supplying IDs is rejected. This operation never overwrites an existing conversation. |
+| `GET /v1/conversations` | List conversation summaries (`id`, `title`, `card_id`, `source`, `message_count`, `last_activity`, `models`) without message text. |
+| `GET /v1/conversations/{id}`, `PATCH /v1/conversations/{id}`, `DELETE /v1/conversations/{id}` | Read, relink (`{card_id}` with a card ID or `null`), or delete a private conversation by ID. Deletion does not change earlier backups. |
 | `PUT /v1/migration/ardia/cards/{id}` | Copy a working Ardia card, preserving its ID and timestamps. Accepts `{document, cover_asset, imported_at, updated_at, metadata}`. Exact retries return `already_copied`; changed snapshots, ID collisions, and retries after deletion return 409. |
 | `GET /v1/migration/ardia/cards/{id}` | Read the copy receipt and its private legacy metadata. Ordinary card reads do not include the receipt. |
 | `POST /v1/assets` | Raw `image/png`, `image/apng`, or `application/json`; returns `sha256`, `media_type`, and `byte_count`. APNGs use the common `image/png` type on retrieval. |

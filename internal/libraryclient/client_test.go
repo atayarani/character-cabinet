@@ -173,3 +173,55 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("redirect target received %d requests", got)
 	}
 }
+
+func TestClientArchiveTokenIsolation(t *testing.T) {
+	ctx := t.Context()
+	db := temporaryStore(t)
+	token := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))
+	archiveToken := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{4}, 32))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		api.NewWithArchiveToken(db, r.Host, "", token, archiveToken, nil).ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+
+	client, err := libraryclient.Connect(ctx, port, token, db.LibraryID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if client.SupportsConversations() {
+		t.Fatal("reported conversations without archive token")
+	}
+	if _, err := client.ListConversations(ctx); err == nil {
+		t.Fatal("sent conversation request without archive token")
+	}
+	for _, bad := range []string{"", "short", token} {
+		if _, err := client.WithArchiveToken(bad); err == nil {
+			t.Fatalf("accepted invalid archive token %q", bad)
+		}
+	}
+	client, err = client.WithArchiveToken(archiveToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !client.SupportsConversations() {
+		t.Fatal("expected conversations support with separate archive token")
+	}
+	saved, err := client.SaveConversation(ctx, store.Conversation{
+		Source:   "text",
+		Messages: []store.ConversationMessage{{Revisions: []store.ConversationRevision{{Text: "synthetic"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro := client.ReadOnly()
+	if got, err := ro.GetConversation(ctx, saved.ID); err != nil || got.ID != saved.ID {
+		t.Fatalf("read-only get failed: %v", err)
+	}
+	if err := ro.DeleteConversation(ctx, saved.ID); !errors.Is(err, libraryclient.ErrReadOnly) {
+		t.Fatalf("read-only delete = %v, want ErrReadOnly", err)
+	}
+	if err := client.DeleteConversation(ctx, saved.ID); err != nil {
+		t.Fatal(err)
+	}
+}

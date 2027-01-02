@@ -40,12 +40,14 @@ var (
 type Client struct {
 	base            string
 	token           string
+	archiveToken    string
 	libraryID       string
 	duplicateReview bool
 	duplicateMerge  bool
 	cardRatings     bool
 	preconditions   bool
 	cardVersions    bool
+	conversations   bool
 	serverReadOnly  bool
 	readOnly        bool
 }
@@ -87,6 +89,7 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 		CardRatings     int `json:"card_ratings"`
 		Preconditions   int `json:"edit_preconditions"`
 		CardVersions    int `json:"card_versions"`
+		Conversations   int `json:"conversations"`
 		ReadOnly        int `json:"read_only"`
 	}
 	id := res.Header.Get(libraryHeader)
@@ -102,6 +105,7 @@ func Connect(ctx context.Context, port int, token, expectedID string) (*Client, 
 	c.cardRatings = health.CardRatings == 1
 	c.preconditions = health.Preconditions == 1
 	c.cardVersions = health.CardVersions == 1
+	c.conversations = health.Conversations == 1
 	c.serverReadOnly = health.ReadOnly == 1
 	return c, nil
 }
@@ -113,6 +117,8 @@ func (c *Client) SupportsDuplicateReview() bool { return c.duplicateReview }
 func (c *Client) SupportsDuplicateMerge() bool { return c.duplicateMerge }
 
 func (c *Client) SupportsCardVersions() bool { return c.cardVersions }
+
+func (c *Client) SupportsConversations() bool { return c.conversations && c.archiveToken != "" }
 
 // EditingSupported reports whether the companion has the capabilities that
 // the current desktop needs before it writes.
@@ -132,6 +138,18 @@ func (c *Client) ReadOnly() *Client {
 
 func (c *Client) IsReadOnly() bool { return c.readOnly }
 
+// WithArchiveToken returns a client with a separate local archive credential.
+func (c *Client) WithArchiveToken(token string) (*Client, error) {
+	token = strings.TrimSpace(token)
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(token)
+	if err != nil || len(decoded) != 32 || len(token) != 43 || token == c.token {
+		return nil, errors.New("invalid archive token")
+	}
+	clone := *c
+	clone.archiveToken = token
+	return &clone, nil
+}
+
 // Writable returns a copy without the desktop write gate.
 func (c *Client) Writable() *Client {
 	clone := *c
@@ -148,7 +166,14 @@ func (c *Client) request(ctx context.Context, method, path, mediaType string, bo
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	credential := c.token
+	if path == "/conversations" || strings.HasPrefix(path, "/conversations/") {
+		credential = c.archiveToken
+		if credential == "" {
+			return nil, errors.New("private conversation archive is unavailable")
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+credential)
 	if c.libraryID != "" {
 		req.Header.Set(libraryHeader, c.libraryID)
 	}

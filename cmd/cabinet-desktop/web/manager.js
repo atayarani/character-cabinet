@@ -6,6 +6,7 @@ import { renderCardPreviewMarkdown } from './preview-md.js';
 import { estimateCardDataTokens } from './estimate-tokens.js';
 import { mountSimilarCards, mountTagSearch } from './tagsearch.js';
 import { mountCardVersions } from './versions.js';
+import { conversationsSupported, mountCardConversations, openConversations } from './conversations.js';
 
 const $ = id => document.getElementById(id);
 const list = $('card-grid');
@@ -114,7 +115,12 @@ const cardVersions = mountCardVersions({
     void loadLorebook(saved, request);
     void loadConcepts(saved.id);
     void cardVersions.load(saved, () => request === detailRequest && currentCard === saved);
+    void cardConversations.load(saved, () => request === detailRequest && currentCard === saved);
   },
+});
+const cardConversations = mountCardConversations({
+  onOpenConversation: (card, id) => openCardConversations(card, id),
+  onOpenWorkspace: card => openCardConversations(card, ''),
 });
 const textList = value => Array.isArray(value) ? value.filter(item => typeof item === 'string' && item.trim()) : [];
 const cardData = card => card.document.data ?? card.document;
@@ -207,7 +213,7 @@ function renderGrid() {
 }
 
 function disableLibraryActions(disabled) {
-  importCardsButton.disabled = importLorebooksButton.disabled = $('refresh').disabled = $('browse-lorebooks').disabled = $('review-duplicates').disabled = disabled;
+  importCardsButton.disabled = importLorebooksButton.disabled = $('refresh').disabled = $('browse-lorebooks').disabled = $('browse-conversations').disabled = $('review-duplicates').disabled = disabled;
 }
 
 async function refresh() {
@@ -234,6 +240,7 @@ async function refresh() {
     stats.hidden = false;
     search.disabled = sort.disabled = ratingFilter.disabled = false;
     renderGrid();
+    void updateConversationsButton();
     if (currentCard && !$('card-preview').hidden) void loadConcepts(currentCard.id);
   } catch (error) {
     cards = [];
@@ -535,6 +542,7 @@ async function openCard(summary, button) {
   $('card-preview').hidden = true;
   $('save-notice').hidden = true;
   cardVersions.clear();
+  cardConversations.clear();
   showRating();
   likeButton.disabled = dislikeButton.disabled = true;
   $('edit-card').hidden = exportButton.hidden = deleteButton.hidden = true;
@@ -558,6 +566,7 @@ async function openCard(summary, button) {
     void loadLorebook(card, request);
     void loadConcepts(card.id);
     void cardVersions.load(card, () => request === detailRequest && currentCard === card);
+    void cardConversations.load(card, () => request === detailRequest && currentCard === card);
   } catch (error) {
     if (request !== detailRequest) return;
     $('detail-status').classList.add('is-error');
@@ -713,6 +722,7 @@ async function saveCard(event) {
   void loadLorebook(saved, request);
   void loadConcepts(saved.id);
   void cardVersions.load(saved, () => request === detailRequest && currentCard === saved);
+  void cardConversations.load(saved, () => request === detailRequest && currentCard === saved);
 }
 
 function notice(text, error = false) {
@@ -847,6 +857,7 @@ function closeCard() {
   similarCards.show([]);
   similarConcepts.show([]);
   cardVersions.clear();
+  cardConversations.clear();
   $('detail').hidden = true;
   $('portrait').replaceChildren();
   $('gallery-images').replaceChildren();
@@ -953,6 +964,35 @@ function showOriginCard(origin) {
   cardTrail = [];
   void openCard({ id, title }, list.querySelector(`[data-card-id="${CSS.escape(id)}"]`));
 }
+
+async function updateConversationsButton() {
+  $('browse-conversations').hidden = !(await conversationsSupported());
+}
+
+function openCardConversations(card, initialConversationId) {
+  $('detail').hidden = true;
+  openConversations({
+    getCards: () => cards,
+    initialConversationId,
+    backLabel: '← Card',
+    onClose: () => {
+      $('detail').hidden = false;
+      $('card-conversations-open').focus();
+      if (currentCard?.id === card.id) {
+        const request = detailRequest;
+        void cardConversations.load(currentCard, () => request === detailRequest && currentCard?.id === card.id);
+      }
+    },
+  });
+}
+
+$('browse-conversations').addEventListener('click', () => {
+  $('library').hidden = true;
+  openConversations({ getCards: () => cards, onClose: () => {
+    $('library').hidden = false;
+    $('browse-conversations').focus();
+  } });
+});
 
 $('browse-lorebooks').addEventListener('click', () => {
   $('library').hidden = true;

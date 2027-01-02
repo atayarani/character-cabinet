@@ -283,7 +283,7 @@ test('review workspace shows empty and error states and manager preserves librar
   const managerCtx = vm.createContext({
     document: dom.document,
     window: { addEventListener() {} },
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({ setLoading() {}, setCards() {}, match: () => [] }),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({ setLoading() {}, setCards() {}, match: () => [] }),
     mountSimilarCards: () => ({ show() {} }),
     openDuplicates: opts => { onClose = opts.onClose; },
     openLorebooks: () => {},
@@ -642,7 +642,7 @@ test('comparison and merge preview link to each card and preserve duplicate stat
     Intl,
     GetCard: async id => ({ id, title: 'Tammy Weller', document: { spec: 'chara_card_v3', data: { name: 'Tammy Weller', tags: [] } }, gallery_assets: [], edit_version: 'v1' }),
     GetSimilarConcepts: async () => [],
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({ setLoading() {}, setCards() {}, match: () => [] }),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({ setLoading() {}, setCards() {}, match: () => [] }),
     mountSimilarCards: () => ({ show() {} }),
     openDuplicates: opts => { dupOpts = opts; },
     openLorebooks: () => {},

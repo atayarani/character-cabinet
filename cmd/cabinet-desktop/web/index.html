@@ -63,6 +63,7 @@
       <div class="library-tools">
         <button class="ccm-btn ccm-btn--primary" id="import-cards" type="button">Import cards</button>
         <button class="ccm-btn ccm-btn--secondary" id="import-lorebooks" type="button">Import lorebooks</button>
+        <button class="ccm-btn ccm-btn--secondary" id="browse-conversations" type="button" hidden>Conversations</button>
         <button class="ccm-btn ccm-btn--secondary" id="browse-lorebooks" type="button">Lorebooks</button>
         <button class="ccm-btn ccm-btn--secondary" id="review-duplicates" type="button">Review duplicates</button>
         <div class="search-box" role="search">
@@ -153,6 +154,14 @@
             <summary class="cc-preview-label" id="card-versions-summary">Version history</summary>
             <p id="card-versions-status" class="save-notice" role="status" hidden></p>
             <ul id="card-versions-list" class="version-list"></ul>
+          </details>
+          <details class="cc-preview-block" id="card-conversations" hidden>
+            <summary class="cc-preview-label" id="card-conversations-summary">Conversations</summary>
+            <p id="card-conversations-status" class="save-notice" role="status" hidden></p>
+            <ul id="card-conversations-list" class="version-list"></ul>
+            <div class="book-actions">
+              <button class="ccm-btn ccm-btn--secondary" id="card-conversations-open" type="button">Open conversations</button>
+            </div>
           </details>
           <details class="cc-preview-block" id="card-gallery" hidden>
             <summary class="cc-preview-label" id="gallery-title">Gallery</summary>
@@ -338,6 +347,57 @@
       <button class="ccm-btn ccm-btn--secondary gallery-nav" id="gallery-next" type="button" aria-label="Next image">→</button>
     </div>
   </dialog>
+
+  <dialog class="editor-dialog" id="conversation-delete-dialog" aria-labelledby="conversation-delete-title" aria-describedby="conversation-delete-description">
+    <form method="dialog">
+      <h2 id="conversation-delete-title">Delete conversation?</h2>
+      <p id="conversation-delete-description">This cannot be undone. The source file and linked card will remain unchanged.</p>
+      <div class="editor-dialog-actions">
+        <button class="ccm-btn ccm-btn--secondary" value="cancel" autofocus>Cancel</button>
+        <button class="ccm-btn ccm-btn--secondary delete-action" value="delete">Delete conversation</button>
+      </div>
+    </form>
+  </dialog>
+
+  <main class="book-workspace conversation-workspace" id="conversation-workspace" aria-labelledby="conversation-title" hidden>
+    <header class="book-actions">
+      <button class="ccm-btn ccm-btn--secondary" id="conversation-back" type="button">← Cards</button>
+      <h1 id="conversation-title">Conversations</h1>
+    </header>
+    <p id="conversation-status" role="status" aria-live="polite"></p>
+    <section aria-labelledby="conversation-import-title">
+      <h2 id="conversation-import-title">Preview a conversation</h2>
+      <p class="editor-hint">Select a SillyTavern JSONL file or paste JSONL or plain text.</p>
+      <button class="ccm-btn ccm-btn--secondary" id="conversation-file" type="button">Choose file</button>
+      <label class="form-group"><span>Paste conversation text</span><textarea class="ccm-textarea" id="conversation-text" rows="5"></textarea></label>
+      <button class="ccm-btn ccm-btn--secondary" id="conversation-preview-text" type="button">Preview text</button>
+    </section>
+    <section id="conversation-preview" aria-labelledby="conversation-preview-title" hidden>
+      <h2 id="conversation-preview-title">Preview</h2>
+      <label class="form-group"><span>Title (optional)</span><input class="ccm-input" id="conversation-preview-title-input" type="text" placeholder="Untitled conversation"></label>
+      <p id="conversation-match-status" class="editor-hint" role="status"></p>
+      <div id="conversation-match-choices" class="book-actions"></div>
+      <label class="form-group"><span>Link to card</span><select class="ccm-select" id="conversation-preview-card"></select></label>
+      <div class="book-actions">
+        <button class="ccm-btn ccm-btn--primary" id="conversation-save" type="button">Save conversation</button>
+        <button class="ccm-btn ccm-btn--secondary" id="conversation-cancel" type="button">Cancel</button>
+      </div>
+      <div id="conversation-preview-body"></div>
+    </section>
+    <section aria-labelledby="conversation-list-title">
+      <h2 id="conversation-list-title">Saved conversations</h2>
+      <ul id="conversation-list"></ul>
+    </section>
+    <section id="conversation-view" aria-labelledby="conversation-view-title" hidden>
+      <h2 id="conversation-view-title">Conversation</h2>
+      <div id="conversation-view-body"></div>
+      <label class="form-group"><span>Link to card</span><select class="ccm-select" id="conversation-view-card"></select></label>
+      <div class="book-actions">
+        <button class="ccm-btn ccm-btn--secondary" id="conversation-relink" type="button">Save link</button>
+        <button class="ccm-btn ccm-btn--secondary delete-action" id="conversation-delete" type="button">Delete conversation</button>
+      </div>
+    </section>
+  </main>
 
   <main class="book-workspace" id="book-workspace" aria-labelledby="book-workspace-title" hidden>
     <header class="book-bar toolbar">

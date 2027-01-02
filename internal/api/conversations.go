@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/atayarani/character-cabinet/internal/store"
@@ -47,4 +49,25 @@ func (s server) getConversation(w http.ResponseWriter, r *http.Request) {
 
 func (s server) deleteConversation(w http.ResponseWriter, r *http.Request) {
 	conversationReply(w, http.StatusNoContent, nil, s.store.DeleteConversation(r.Context(), r.PathValue("id")))
+}
+
+func (s server) listConversations(w http.ResponseWriter, r *http.Request) {
+	conversations, err := s.store.ListConversations(r.Context())
+	conversationReply(w, http.StatusOK, conversations, err)
+}
+
+func (s server) relinkConversation(w http.ResponseWriter, r *http.Request) {
+	body, err := decode[struct {
+		CardID json.RawMessage `json:"card_id"`
+	}](w, r)
+	if err != nil {
+		conversationReply(w, 0, nil, err)
+		return
+	}
+	var cardID *string
+	if len(body.CardID) == 0 || json.Unmarshal(body.CardID, &cardID) != nil {
+		conversationReply(w, 0, nil, fmt.Errorf("%w: invalid card_id", store.ErrInvalid))
+		return
+	}
+	conversationReply(w, http.StatusNoContent, nil, s.store.RelinkConversation(r.Context(), r.PathValue("id"), cardID))
 }

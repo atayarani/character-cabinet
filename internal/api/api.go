@@ -37,6 +37,9 @@ func NewWithArchiveToken(db *store.Store, host, origin, token, archiveToken stri
 		if similarConcepts != nil {
 			health["similar_concepts"] = 1
 		}
+		if archiveToken != "" && archiveToken != token {
+			health["conversations"] = 1
+		}
 		if db.ReadOnly() {
 			health["read_only"] = 1
 		}
@@ -52,6 +55,8 @@ func NewWithArchiveToken(db *store.Store, host, origin, token, archiveToken stri
 	mux.HandleFunc("POST /v1/duplicate-cards/preview", s.previewDuplicateMerge)
 	mux.HandleFunc("POST /v1/duplicate-cards/merge", s.mergeDuplicateCards)
 	mux.HandleFunc("POST /v1/conversations", s.saveConversation)
+	mux.HandleFunc("GET /v1/conversations", s.listConversations)
+	mux.HandleFunc("PATCH /v1/conversations/{id}", s.relinkConversation)
 	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("POST /v1/cards", s.createCard)

@@ -697,6 +697,273 @@ export class CardVersionSummary {
     }
 }
 
+/**
+ * Conversation is a private, explicitly imported conversation. IDs are assigned by the store.
+ */
+export class Conversation {
+    /**
+     * Creates a new Conversation instance.
+     * @param {Partial<Conversation>} [$$source = {}] - The source object to create the Conversation.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["title"] = undefined;
+        }
+        if (!("card_id" in $$source)) {
+            /**
+             * @member
+             * @type {string | null}
+             */
+            this["card_id"] = null;
+        }
+        if (!("source" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["source"] = "";
+        }
+        if (!("source_ref" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["source_ref"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage | undefined}
+             */
+            this["metadata"] = undefined;
+        }
+        if (!("messages" in $$source)) {
+            /**
+             * @member
+             * @type {ConversationMessage[]}
+             */
+            this["messages"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Conversation instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {Conversation}
+     */
+    static createFrom($$source = {}) {
+        const $$createField6_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("messages" in $$parsedSource) {
+            $$parsedSource["messages"] = $$createField6_0($$parsedSource["messages"]);
+        }
+        return new Conversation(/** @type {Partial<Conversation>} */($$parsedSource));
+    }
+}
+
+export class ConversationMessage {
+    /**
+     * Creates a new ConversationMessage instance.
+     * @param {Partial<ConversationMessage>} [$$source = {}] - The source object to create the ConversationMessage.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("speaker" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["speaker"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["timestamp"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {number | null | undefined}
+             */
+            this["selected"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage | undefined}
+             */
+            this["metadata"] = undefined;
+        }
+        if (!("revisions" in $$source)) {
+            /**
+             * @member
+             * @type {ConversationRevision[]}
+             */
+            this["revisions"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConversationMessage instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ConversationMessage}
+     */
+    static createFrom($$source = {}) {
+        const $$createField5_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("revisions" in $$parsedSource) {
+            $$parsedSource["revisions"] = $$createField5_0($$parsedSource["revisions"]);
+        }
+        return new ConversationMessage(/** @type {Partial<ConversationMessage>} */($$parsedSource));
+    }
+}
+
+export class ConversationRevision {
+    /**
+     * Creates a new ConversationRevision instance.
+     * @param {Partial<ConversationRevision>} [$$source = {}] - The source object to create the ConversationRevision.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("text" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["text"] = "";
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["timestamp"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {json$0.RawMessage | undefined}
+             */
+            this["metadata"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConversationRevision instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ConversationRevision}
+     */
+    static createFrom($$source = {}) {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ConversationRevision(/** @type {Partial<ConversationRevision>} */($$parsedSource));
+    }
+}
+
+export class ConversationSummary {
+    /**
+     * Creates a new ConversationSummary instance.
+     * @param {Partial<ConversationSummary>} [$$source = {}] - The source object to create the ConversationSummary.
+     */
+    constructor($$source = {}) {
+        if (!("id" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            /**
+             * @member
+             * @type {string}
+             */
+            this["title"] = "";
+        }
+        if (!("card_id" in $$source)) {
+            /**
+             * @member
+             * @type {string | null}
+             */
+            this["card_id"] = null;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["source"] = undefined;
+        }
+        if (!("message_count" in $$source)) {
+            /**
+             * @member
+             * @type {number}
+             */
+            this["message_count"] = 0;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string | undefined}
+             */
+            this["last_activity"] = undefined;
+        }
+        if (/** @type {any} */(false)) {
+            /**
+             * @member
+             * @type {string[] | undefined}
+             */
+            this["models"] = undefined;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ConversationSummary instance from a string or object.
+     * @param {any} [$$source = {}]
+     * @returns {ConversationSummary}
+     */
+    static createFrom($$source = {}) {
+        const $$createField6_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("models" in $$parsedSource) {
+            $$parsedSource["models"] = $$createField6_0($$parsedSource["models"]);
+        }
+        return new ConversationSummary(/** @type {Partial<ConversationSummary>} */($$parsedSource));
+    }
+}
+
 export class DuplicateGroup {
     /**
      * Creates a new DuplicateGroup instance.
@@ -728,7 +995,7 @@ export class DuplicateGroup {
      */
     static createFrom($$source = {}) {
         const $$createField0_0 = $$createType1;
-        const $$createField1_0 = $$createType8;
+        const $$createField1_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("card_ids" in $$parsedSource) {
             $$parsedSource["card_ids"] = $$createField0_0($$parsedSource["card_ids"]);
@@ -943,7 +1210,7 @@ export class Lorebook {
      * @returns {Lorebook}
      */
     static createFrom($$source = {}) {
-        const $$createField5_0 = $$createType10;
+        const $$createField5_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("origin" in $$parsedSource) {
             $$parsedSource["origin"] = $$createField5_0($$parsedSource["origin"]);
@@ -1138,7 +1405,11 @@ const $$createType3 = $Create.Nullable($$createType2);
 const $$createType4 = VersionDifferences.createFrom;
 const $$createType5 = CardVersionSummary.createFrom;
 const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = DuplicatePair.createFrom;
+const $$createType7 = ConversationMessage.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = LorebookOrigin.createFrom;
-const $$createType10 = $Create.Nullable($$createType9);
+const $$createType9 = ConversationRevision.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = DuplicatePair.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = LorebookOrigin.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);

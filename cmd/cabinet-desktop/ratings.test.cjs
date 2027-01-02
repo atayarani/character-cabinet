@@ -38,7 +38,7 @@ test('desktop ratings toggle, filter cards, and show grid badges', async () => {
   const context = vm.createContext({
     document: { getElementById: element, createElement: node, addEventListener() {} },
     window: { addEventListener() {} },
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({ match: () => fixtureCards, active: false, setCards() {}, setLoading() {} }),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({ match: () => fixtureCards, active: false, setCards() {}, setLoading() {} }),
     mountSimilarCards: () => ({ show() {} }),
     setTimeout() {},
     estimateCardDataTokens: () => 0,

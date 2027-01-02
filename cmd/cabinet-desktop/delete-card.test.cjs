@@ -24,7 +24,7 @@ test('card deletion requires confirmation and keeps the preview on failure', asy
   const context = vm.createContext({
     document: { getElementById: element, addEventListener() {} },
     window: { addEventListener() {} },
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({setCards() {}, match: () => []}),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({setCards() {}, match: () => []}),
     mountSimilarCards: () => ({show() {}}),
     async DeleteCard(id) {
       calls.push(id);
@@ -100,7 +100,7 @@ test('the gallery starts collapsed and its viewer supports zoom and arrow naviga
   const context = vm.createContext({
     document: { getElementById: element, createElement: node, addEventListener() {} },
     window: { addEventListener() {} },
-    mountCardVersions: () => ({ load() {}, clear() {} }), mountTagSearch: () => ({}),
+    mountCardVersions: () => ({ load() {}, clear() {} }), mountCardConversations: () => ({ load() {}, clear() {} }), conversationsSupported: async () => false, mountTagSearch: () => ({}),
     mountSimilarCards: () => ({show() {}}),
     setTimeout() {},
     estimateCardDataTokens: () => 0,

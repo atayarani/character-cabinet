@@ -231,3 +231,11 @@ body.disconnected main:not(#setup) { display: none !important; }
 .export-dialog legend { font-weight: 600; margin-block-end: 8px; }
 .export-option { display: flex; align-items: start; gap: 8px; overflow-wrap: anywhere; }
 .export-option input { flex: none; margin-block-start: 4px; }
+
+.conversation-workspace { overflow: auto; padding: 1.5rem; }
+.conversation-workspace section { margin: 1.5rem 0; }
+.conversation-workspace pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.conversation-workspace li { margin: 0.5rem 0; }
+.conversation-message { border-top: 1px solid var(--border, currentColor); padding-top: 0.75rem; margin-top: 0.75rem; }
+.conversation-meta { color: var(--text-muted, inherit); font-size: 0.9rem; }
+.conversation-meta-details { margin-top: 0.5rem; }

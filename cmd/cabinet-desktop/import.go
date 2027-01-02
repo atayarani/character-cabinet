@@ -5,13 +5,16 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/atayarani/character-cabinet/internal/desktop"
 	"github.com/atayarani/character-cabinet/internal/libraryclient"
+	"github.com/atayarani/character-cabinet/internal/store"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -48,6 +51,49 @@ func (i *FileImporter) ImportFiles(ctx context.Context, kind string) ([]desktop.
 	}
 	// Read the client again. The mode can change while the picker is open.
 	return desktop.ImportFiles(ctx, desktop.ClientOf(i.library), kind, paths), nil
+}
+
+// PreviewConversationFile reads only a file selected in the native picker.
+func (i *FileImporter) PreviewConversationFile(ctx context.Context) (*store.Conversation, error) {
+	dialog := application.Get().Dialog.OpenFile().
+		SetTitle("Preview conversation").
+		SetMessage("Select a JSONL chat or text file.").
+		SetButtonText("Preview").
+		AddFilter("Conversation", "*.jsonl;*.txt")
+	if window, ok := ctx.Value(application.WindowKey).(application.Window); ok {
+		dialog.AttachToWindow(window)
+	}
+	path, err := dialog.PromptForSingleSelection()
+	if err != nil || path == "" {
+		return nil, err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, errors.New("could not open the selected file")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errors.New("select a readable regular file")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, store.MaxDocument+1))
+	if err != nil {
+		return nil, errors.New("could not read the selected file")
+	}
+	if len(data) > store.MaxDocument {
+		return nil, errors.New("the selected file is too large")
+	}
+	conversation, err := desktop.ParseConversation(data)
+	if err != nil {
+		return nil, err
+	}
+	if conversation.Title == "" {
+		name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+		if utf8.ValidString(name) {
+			conversation.Title = name
+		}
+	}
+	return &conversation, nil
 }
 
 func (i *FileImporter) ExportPNG(ctx context.Context, id string) (bool, error) {

@@ -20,7 +20,7 @@ Preserve the details that are hard to reconstruct after a chat: the character yo
 ### Progress
 
 - [x] [Phase 1: Private archive](#phase-1-private-archive)
-- [ ] [Phase 2: Manual imports and card matching](#phase-2-manual-imports-and-card-matching)
+- [x] [Phase 2: Manual imports and card matching](#phase-2-manual-imports-and-card-matching)
 - [ ] [Phase 3: Capture permissions](#phase-3-capture-permissions)
 - [ ] [Phase 4: One-time profile import](#phase-4-one-time-profile-import)
 - [ ] [Phase 5: Automatic file import](#phase-5-automatic-file-import)
@@ -236,6 +236,8 @@ Stop after the selected phase. A completed phase does not authorize a live insta
 5. Let users correct a link or delete an archived chat without changing the source.
 
 **Done when:** With SillyTavern absent, import a sample chat and reopen it from the correct card. Two cards with identical names require a choice. Canceling the preview saves nothing. An invalid file leaves the archive intact.
+
+**Result:** Complete in source. `internal/store/conversations.go` stores optional titles and header metadata and computes summary source, message count, last activity, and model lists without schema changes. `internal/api/api.go` advertises `conversations: 1` only when a separate archive token is configured and adds `GET /v1/conversations` and `PATCH /v1/conversations/{id}`. `internal/libraryclient/client.go` isolates the archive token and enforces read-only mode. `internal/desktop/conversation_parse.go`, `cmd/cabinet-desktop/import.go`, `cmd/cabinet-desktop/web/conversations.js`, and `cmd/cabinet-desktop/web/manager.js` provide preview, cancel, name-based match guidance (defaulting to unlinked and requiring explicit choice on duplicate names), transcript viewing with collapsible metadata, relinking, `<dialog>` delete confirmation, and the card-level Conversations section. Wails bindings were regenerated. `go mod verify`, `go vet -tags desktop ./...`, `go test -race -tags desktop ./...`, all 34 desktop JS tests, `update-desktop.test.sh`, and headless Chrome end-to-end checks against a disposable companion passed with no console errors or transcript log leaks. The live library, installed app, native macOS file picker dialog, and SillyTavern were not touched or tested.
 
 ### Phase 3: Capture permissions
 

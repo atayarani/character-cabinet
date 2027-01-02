@@ -9,6 +9,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as desktop$0 from "../../internal/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as store$0 from "../../internal/store/models.js";
 
 /**
  * @param {string} id
@@ -36,6 +39,18 @@ export function ImportFiles(kind) {
     }));
 }
 
+/**
+ * PreviewConversationFile reads only a file selected in the native picker.
+ * @returns {$CancellablePromise<store$0.Conversation | null>}
+ */
+export function PreviewConversationFile() {
+    return $Call.ByID(3289265417).then(/** @type {($result: any) => any} */(($result) => {
+        return $$createType3($result);
+    }));
+}
+
 // Private type creation functions
 const $$createType0 = desktop$0.FileImportResult.createFrom;
 const $$createType1 = $Create.Array($$createType0);
+const $$createType2 = store$0.Conversation.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
