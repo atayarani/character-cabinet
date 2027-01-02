@@ -20,7 +20,7 @@ func digest(t *testing.T, path string) [32]byte {
 // downgrade turns a current library into a real schema v6 library.
 func downgrade(t *testing.T, s *Store) {
 	t.Helper()
-	if _, err := s.db.Exec("DROP TABLE version_only_lorebooks; DROP TABLE card_version_state; DROP TABLE card_versions; DROP TABLE card_rating_keys; DROP TABLE card_ratings; PRAGMA user_version = 6"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE conversations; DROP TABLE version_only_lorebooks; DROP TABLE card_version_state; DROP TABLE card_versions; DROP TABLE card_rating_keys; DROP TABLE card_ratings; PRAGMA user_version = 6"); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -25,6 +25,11 @@ type server struct {
 // New serves requests for one numeric loopback host:port and at most one
 // browser origin. Local CLI requests without Origin still require the token.
 func New(db *store.Store, host, origin, token string, similarConcepts func(string) []store.CardSummary) http.Handler {
+	return NewWithArchiveToken(db, host, origin, token, "", similarConcepts)
+}
+
+// NewWithArchiveToken requires a separate credential for private conversations.
+func NewWithArchiveToken(db *store.Store, host, origin, token, archiveToken string, similarConcepts func(string) []store.CardSummary) http.Handler {
 	s := server{store: db}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, _ *http.Request) {
@@ -46,6 +51,9 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 	mux.HandleFunc("GET /v1/duplicate-cards", s.scanDuplicates)
 	mux.HandleFunc("POST /v1/duplicate-cards/preview", s.previewDuplicateMerge)
 	mux.HandleFunc("POST /v1/duplicate-cards/merge", s.mergeDuplicateCards)
+	mux.HandleFunc("POST /v1/conversations", s.saveConversation)
+	mux.HandleFunc("GET /v1/conversations/{id}", s.getConversation)
+	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("POST /v1/cards", s.createCard)
 	mux.HandleFunc("GET /v1/cards/{id}", s.getCard)
 	mux.HandleFunc("GET /v1/cards/{id}/ardia-receipt", s.getCardArdiaReceipt)
@@ -82,7 +90,9 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Vary", "Origin")
 		requestOrigin := r.Header.Get("Origin")
-		if r.Host != host || (requestOrigin != "" && requestOrigin != origin) {
+		_, hasOrigin := r.Header["Origin"]
+		archivePath := r.URL.Path == "/v1/conversations" || strings.HasPrefix(r.URL.Path, "/v1/conversations/")
+		if r.Host != host || (archivePath && hasOrigin) || (requestOrigin != "" && requestOrigin != origin) {
 			problem(w, http.StatusForbidden, "Unexpected Host or Origin")
 			return
 		}
@@ -96,7 +106,14 @@ func New(db *store.Store, host, origin, token string, similarConcepts func(strin
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
+		credential := token
+		if archivePath {
+			credential = archiveToken
+			if archiveToken == token {
+				credential = ""
+			}
+		}
+		if credential == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+credential)) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			problem(w, http.StatusUnauthorized, "Pairing token required")
 			return

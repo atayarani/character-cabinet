@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -92,6 +94,73 @@ func TestLibraryBackupAndRestore(t *testing.T) {
 	contents, err := os.ReadFile(filepath.Join(data, "assets", asset.SHA256))
 	if err != nil || string(contents) != original {
 		t.Fatalf("restore did not preserve original bytes: %v", err)
+	}
+}
+
+func TestBackupAndRestorePreservesConversation(t *testing.T) {
+	ctx := t.Context()
+	data := filepath.Join(t.TempDir(), "library")
+	live, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = live.Close() })
+	original, err := live.SaveConversation(ctx, store.Conversation{
+		Source: "local", SourceRef: "conversation-1",
+		Messages: []store.ConversationMessage{
+			{Speaker: "user", Revisions: []store.ConversationRevision{{Text: "first"}, {Text: "edited"}}},
+			{Speaker: "assistant", Revisions: []store.ConversationRevision{{Text: "reply"}}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if original.ID == "" {
+		t.Fatal("conversation ID is empty")
+	}
+	for _, message := range original.Messages {
+		if message.ID == "" {
+			t.Fatal("message ID is empty")
+		}
+		for _, revision := range message.Revisions {
+			if revision.ID == "" {
+				t.Fatal("revision ID is empty")
+			}
+		}
+	}
+	backup, err := verifiedBackup(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := live.DeleteConversation(ctx, original.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := live.GetConversation(ctx, original.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("deleted conversation still exists: %v", err)
+	}
+	if err := live.Close(); err != nil {
+		t.Fatal(err)
+	}
+	previous, err := restoreLibrary(data, backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored, err := store.OpenExisting(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer restored.Close()
+	after, err := restored.GetConversation(ctx, original.ID)
+	if err != nil || !reflect.DeepEqual(after, original) {
+		t.Fatalf("restored conversation mismatch: got %+v, want %+v, error %v", after, original, err)
+	}
+	previousStore, err := store.OpenExisting(previous)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer previousStore.Close()
+	if _, err := previousStore.GetConversation(ctx, original.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("previous library did not retain deletion: %v", err)
 	}
 }
 

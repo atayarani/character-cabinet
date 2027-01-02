@@ -108,6 +108,8 @@ A companion start never creates or upgrades a library. It stops with an error in
 - Run `make init` once to create a new, empty library. It refuses a location that has library data.
 - Run `make stop`, then `make migrate`, then `make start` to apply a pending upgrade. The command makes a backup and tests a restore before the upgrade. It prints the backup path.
 
+The conversation archive needs schema v9. The migration adds archive storage to `library.sqlite3`. Older companion builds cannot open the upgraded database. The archive API is a foundation for later import and review features. It does not start chat capture.
+
 Only one writing companion can use a library directory. It holds `companion.lock` in that directory. Older builds do not use this lock.
 
 ### Install, start, restart, and stop
@@ -152,7 +154,7 @@ You can also select the mode badge in the desktop app, then **Back up library…
 
 You can run the backup while the companion runs. The command restores each new backup into a temporary directory to test it. It prints the new `backup-*` directory under `~/.local/share/character-card-manager-backups/`. The directory contains `library.sqlite3` and `assets/`. The backup checks SQLite integrity and foreign keys. It copies the exact asset bytes in the database snapshot and checks each SHA-256.
 
-The backup excludes the pairing token, LaunchAgent, binaries, and logs. Keep the backup private because it includes card data and private notes. Keep both the database and the `assets/` directory when you copy a backup to another disk. The targets do not schedule backups or remove older copies.
+The backup includes the conversation archive in `library.sqlite3`, including messages and revisions. Conversation content is private local data. The database and backups are not encrypted by Cabinet. Keep the library and its backups private. The backup also includes card data and private notes. It excludes both tokens, the LaunchAgent, binaries, and logs. Keep both the database and the `assets/` directory when you copy a backup to another disk. The targets do not schedule backups or remove older copies.
 
 ### Restore a backup
 
@@ -163,7 +165,7 @@ The backup excludes the pairing token, LaunchAgent, binaries, and logs. Keep the
 
 Restore requires the LaunchAgent to be unloaded and port 8765 to be free. Stop any manually started companion that uses this library before the restore. A database-only copy is not a full backup unless it also has every asset listed in the snapshot.
 
-Restore validates the backup before replacing the live library. It rejects a different library ID if it can read the current library ID. It does not change the pairing token. Changes made after the snapshot do not appear in the restored library.
+Restore validates the backup before replacing the current library state with the snapshot. It rejects a different library ID if it can read the current library ID. It does not change the pairing token. Changes made after the snapshot do not appear in the restored library. A conversation deleted after a backup remains in that backup. Restoring that backup restores the deleted conversation.
 
 ### Restore a backup from before library IDs
 
@@ -192,7 +194,7 @@ mise exec -- go run ./cmd/ccm-companion -data-dir '/path/to/live-library' -port 
 mise exec -- go test -race ./cmd/ccm-companion
 ```
 
-The test uses a disposable library. It checks backup with an open database, restore refusal on a busy port, corrupt asset rejection, and retention of the previous library.
+The tests use disposable libraries. They check backup with an open database, restore refusal on a busy port, corrupt asset rejection, and retention of the previous library. They also check conversation IDs and revisions after restore. They check that deletion after backup does not remove the conversation from the backup.
 
 ## Go library client
 
@@ -402,9 +404,13 @@ mise exec -- go run github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0 generate bind
 
 JSON requests use `Content-Type: application/json`. Asset upload and retrieval are binary HTTP bodies, not base64 or extension messages. The service currently accepts PNG/APNG up to 256 MiB and JSON documents up to 4 MiB. List endpoints return JSON arrays and accept `limit` (1–200, default 100) and zero-based `offset`.
 
+Private conversation endpoints require the separate `~/.config/character-card-manager/archive-token` bearer token. They reject requests with an `Origin` header. The regular pairing token cannot access them. The archive token cannot access ordinary library endpoints. A local process that can read the archive token can access the archive, so keep the token private. Backups exclude both tokens. Use the configured `-config-dir` instead when it differs from the default.
+
 | Method and path | Contract |
 |---|---|
 | `GET /v1/health` | Returns API and Ardia feature versions. Authenticated responses identify the database in `X-CCM-Library-ID`. If a request supplies that header, the companion rejects a different library before executing the request. |
+| `POST /v1/conversations` | Create one private conversation with `{source, source_ref, messages:[{speaker, revisions:[{text}]}]}`. The companion assigns the conversation, message, and revision IDs. Supplying IDs is rejected. This operation never overwrites an existing conversation. |
+| `GET /v1/conversations/{id}`, `DELETE /v1/conversations/{id}` | Read or delete a private conversation by ID. Deletion does not change earlier backups. |
 | `PUT /v1/migration/ardia/cards/{id}` | Copy a working Ardia card, preserving its ID and timestamps. Accepts `{document, cover_asset, imported_at, updated_at, metadata}`. Exact retries return `already_copied`; changed snapshots, ID collisions, and retries after deletion return 409. |
 | `GET /v1/migration/ardia/cards/{id}` | Read the copy receipt and its private legacy metadata. Ordinary card reads do not include the receipt. |
 | `POST /v1/assets` | Raw `image/png`, `image/apng`, or `application/json`; returns `sha256`, `media_type`, and `byte_count`. APNGs use the common `image/png` type on retrieval. |

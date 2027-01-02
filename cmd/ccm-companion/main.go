@@ -110,6 +110,13 @@ func run(ctx context.Context, dataOverride, configOverride string, port int, ori
 	if err != nil {
 		return err
 	}
+	archiveToken, err := pairingToken(filepath.Join(configDir, "archive-token"))
+	if err != nil {
+		return err
+	}
+	if archiveToken == token {
+		return errors.New("archive-token must differ from pairing-token")
+	}
 	var similarConcepts func(string) []store.CardSummary
 	// The concept index writes a cache beside the library.
 	if conceptModel != "" && !readOnly {
@@ -125,7 +132,7 @@ func run(ctx context.Context, dataOverride, configOverride string, port int, ori
 	}
 	host := listener.Addr().String()
 	srv := &http.Server{
-		Handler:           api.New(db, host, origin, token, similarConcepts),
+		Handler:           api.NewWithArchiveToken(db, host, origin, token, archiveToken, similarConcepts),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       2 * time.Minute,
 		WriteTimeout:      2 * time.Minute,
